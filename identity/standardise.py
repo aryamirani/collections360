@@ -181,7 +181,7 @@ def _stage_sources(con) -> None:
 
     # Lending: mixed case = "Given Surname"; ALL CAPS = "SURNAME GIVEN"
     con.execute(
-        f"""
+        rf"""
         CREATE OR REPLACE TABLE stg_lending_acct AS
         WITH l0 AS (SELECT *, nclean(borrower_name_raw) AS n,
                            borrower_name_raw = upper(borrower_name_raw) AS caps

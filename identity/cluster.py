@@ -14,7 +14,7 @@ Outputs (<out>/): identity_crosswalk, golden_summary, steward_queue, link_log, a
 from __future__ import annotations
 
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import numpy as np
 import pandas as pd
@@ -144,7 +144,7 @@ def run(sample: int | None = None, verbose: bool = True) -> dict:
     cfg = settings()["thresholds"]
     auto, smin = cfg["auto_link"], cfg["steward_min"]
     out = out_dir(sample)
-    linked_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    linked_at = datetime.now(UTC).replace(microsecond=0).isoformat()
     con = connect()
     n, nid = load_graph(con, sample)
     lab, removed = cluster_at(con, n, nid, auto)
