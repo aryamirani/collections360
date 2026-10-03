@@ -153,15 +153,20 @@ def pull(partial: bool) -> int:
             print(f"{group}: already up to date")
             continue
         print(f"downloading {group} ({entry['tar_bytes'] / 1e6:.0f} MB, {len(entry['chunks'])} chunks) ...", flush=True)
-        _gh("release", "download", TAG, "-p", f"{group}.tar.*", "-D", str(tmp), "--skip-existing", retries=5)
+        for i, p in enumerate(entry["chunks"], 1):
+            chunk = tmp / p["name"]
+            for _ in range(8):  # verify every chunk; re-fetch partial/corrupt ones (flaky networks)
+                if chunk.exists() and _sha256(chunk) == p["sha256"]:
+                    break
+                chunk.unlink(missing_ok=True)
+                _gh("release", "download", TAG, "-p", p["name"], "-D", str(tmp), "--clobber", retries=5)
+            if not (chunk.exists() and _sha256(chunk) == p["sha256"]):
+                raise SystemExit(f"could not fetch a valid {p['name']}; re-run `make data-pull`")
+            print(f"  {p['name']} ok ({i}/{len(entry['chunks'])})", flush=True)
         tar_path = tmp / f"{group}.tar"
         with tar_path.open("wb") as out:
             for p in entry["chunks"]:
-                chunk = tmp / p["name"]
-                if _sha256(chunk) != p["sha256"]:
-                    chunk.unlink()
-                    raise SystemExit(f"checksum mismatch for {p['name']}; re-run `make data-pull`")
-                out.write(chunk.read_bytes())
+                out.write((tmp / p["name"]).read_bytes())
         if _sha256(tar_path) != entry["tar_sha256"]:
             raise SystemExit(f"checksum mismatch for {group}.tar; re-run `make data-pull`")
         with tarfile.open(tar_path) as tar:
