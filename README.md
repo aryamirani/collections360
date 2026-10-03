@@ -1,29 +1,145 @@
 # Collections360
 
-TooManyCooks (Naman Aggarwal, Shardul Joshi, Arya Mirani) · CIBC Hackathon build phase.
+**Team TooManyCooks** (Naman Aggarwal, Shardul Joshi, Arya Mirani) for the CIBC Hackathon build phase, on the Maple Bank synthetic dataset.
 
-One customer view and a Next Best Action, with reasons, for collections agents. Built on the Maple Bank synthetic dataset.
+## Pitch
 
-- Design: [`TooManyCooks_SystemDesign.pdf`](TooManyCooks_SystemDesign.pdf)
-- Build plan and work split: [`PLAN.md`](PLAN.md)
+Collections agents work from five systems that share no customer key, so the same person looks like five different customers and nobody can say why a call was or was not made. Collections360 builds one trusted customer view (a golden C360 over 1,017,474 people, matched across CRM, cards, lending, core banking and collections with a confidence on every link), lets staff ask plain-English questions of it with the SQL or sources shown and out-of-scope questions refused, and turns it into a Next Best Action for each open case with a plain-English reason. A hard policy guardrail comes first, a hardship safeguard can only lower pressure, and a human can review anything that affects a customer. Protected attributes and their proxies never enter a decision, and a CI test enforces it.
 
-## Setup
+- Design document: [`TooManyCooks_SystemDesign.pdf`](TooManyCooks_SystemDesign.pdf)
+- Build plan and work split: [`PLAN.md`](PLAN.md). Living handoff and status board: [`HANDOFF.md`](HANDOFF.md). Per-area notes: [`docs/handoff/`](docs/handoff/)
+- Data quality report (generated from pipeline counts): [`docs/data_quality_report.md`](docs/data_quality_report.md)
+- Gold data contract: [`contracts/c360_customer.yaml`](contracts/c360_customer.yaml)
+
+## Quickstart
+
+Needs `uv` (Python 3.12 is installed by `uv`; do not use the system Python), `make`, and the GitHub CLI `gh` (the repo is private and the prebuilt data lives in a release).
 
 ```bash
-uv sync
-cp .env.example .env   # add ANTHROPIC_API_KEY
-uv run hf download nuxsh/maple-collections-hackathon --repo-type dataset --local-dir maple_data --exclude "maple_collections_voice.zip"
-cd maple_data && unzip maple_collections_release.zip
+gh repo clone aryamirani/collections360 && cd collections360
+gh auth login            # once, if you are not already signed in: needed to pull the prebuilt data release
+make bootstrap           # env + raw data + prebuilt gold/identity/dq + local silver + Layer 2 cache
+cp .env.example .env     # then set ANTHROPIC_API_KEY (Layer 2 LLM path, Layer 3 text extraction)
+make test                # ~170 tests; data-dependent ones skip when the data is absent
+make app                 # Streamlit on http://localhost:8501 (pick a role in the sidebar)
+make api                 # FastAPI on http://localhost:8000 (interactive docs at /docs)
+make benchmark           # answer every benchmark question -> submission/benchmark_answers.csv
+make score-dev           # score those answers against the dev gold answers
 ```
 
-## Running
+`make help` lists every target. Use another question file with `make benchmark QUESTIONS=<csv>`.
 
-_TBD as layers land._
+**Where the data comes from.** `make bootstrap` fetches all of it. Nothing is copied by hand.
 
-## What changed from the design
+| Data | Source | Size / time |
+|---|---|---|
+| Raw dataset `maple_data/` | the organisers' public HuggingFace dataset `nuxsh/maple-collections-hackathon`, downloaded by `make data-raw` (voice pack excluded) | 2.3 GB zip, about 1 min |
+| `data/gold`, `data/identity`, `data/dq`, `data/quarantine` | **prebuilt**, GitHub release `data-v1` of this repo, pulled by `make data-pull` (needs `gh auth login` and repo access) | about 1.1 GB in 48 MB checksummed chunks |
+| `data/silver` (31 tables) | **built locally** from raw by `make bronze silver`. It is not published because 3 GB was too slow to upload | about 10 min |
+| `data/cache/insight` (Layer 2) | built locally by `make insight-cache` | about 1 min |
 
-See `PLAN.md` §10 (moves here at the end).
+- If the release is not reachable, `make bootstrap` falls back to `make rebuild`: everything from raw in about 25 min on an 8 GB laptop (bronze, profile, identity, dbt silver and gold, DQ report). Prefer the published identity and gold so everyone shares the same `golden_customer_id`s.
+- Memory: the dev machine has 8 GB, so DuckDB is capped at 3 GB or less and 4 threads or fewer. dbt must run from the repo root (`uv run dbt build --project-dir dbt --profiles-dir dbt`).
+- "Today" is the snapshot date **2026-09-28** everywhere, never the wall clock.
+- Without `ANTHROPIC_API_KEY`, Layer 2 still answers using rules and certified templates (17/21 on the dev set). With the key it uses the LLM router, NL to SQL and answer summaries.
+
+## Architecture overview
+
+![Collections360 architecture](docs/architecture.png)
+
+Four layers take data from the source systems to agent decisions, with governance around all of them. **AI** marks where AI/ML is used. **HUMAN** marks where a person reviews, approves or overrides. Solid arrows are data flow, dashed arrows are the feedback loop, and dashed boxes are in progress. The diagram is generated by [`docs/architecture_src/draw.py`](docs/architecture_src/draw.py); the vector version is [`docs/architecture.pdf`](docs/architecture.pdf).
+
+## What is built, layer by layer
+
+### Layer 1: Data Product Factory (Arya) — built
+
+Raw to curated to golden C360 in code: `ingest/` (bronze), `dbt/` (silver and gold), `identity/`, `dq/`. Notes: `docs/handoff/layer1_*.md`.
+
+- **Bronze and silver.** 31 tables, 68,162,322 raw rows landed as immutable Parquet with `batch_id`, `record_hash` and `extract_ts`. Row counts match the release README for 31 of 31 tables. Silver (dbt-duckdb, external Parquet) types, de-duplicates and maps schema drift, and carries a `dq_flags` list on every row. Bad rows are quarantined, not dropped (127,526 re-keyed duplicate contacts). The dbt build passes with 0 errors.
+- **Identity resolution** across the five systems (CRM, cards, lending, core banking CIF, collections), precision-first: exact keys, then Splink 5 probabilistic matching, then constrained clusters with guards, and a data-steward queue for uncertain pairs.
+  - 3,198,426 source records resolve to **1,017,474 golden ids**; 63,463 of them span all five systems.
+  - Auto-link (p >= 0.95) **precision 99.961%, recall 99.739%**, measured against ground truth found inside the data (account snapshots and a shared national-id hash) that matching never uses.
+  - **Steward queue: 6,103 pairs** (given-name conflict 2,357, national-id conflict 1,405, DOB conflict 998, review band 742, unverified primary account 601). Steward decisions are applied back to matching as overrides.
+  - Every link carries a match confidence, a rule name and a timestamp.
+- **Gold data products** in `data/gold/`: `c360_customer` (1,017,474 rows, one per golden id), `case_360` (367,229 cases, all linked) and `contact_events` (2,560,811 de-duplicated contacts). Consents take the most restrictive value across linked records, contact restrictions are the union of every flag, and field-level lineage is kept. The contract **DC-COLL-360 rules Q1 to Q10 all pass with 0 failing rows** (`make contract-check`).
+- **Data quality.** A register of **58 checks** (45 with findings, 13 checked with no rows), each with the number of records affected and how it was handled, rendered to `docs/data_quality_report.md` straight from the pipeline counts. Examples: 1,255,152 snapshot dates in non-ISO formats (all parsed), 1,005,143 missing DPD values (8.0%), 461,396 bucket-versus-DPD mismatches (buckets recomputed), 156,837 deposit CIFs that lost leading zeros (re-padded), 127,526 duplicate contacts (quarantined), 9,918 shifted bureau columns (repaired).
+- **Drift monitor:** our own PSI on row counts, null rates and distributions; see `docs/drift_report.md`.
+
+### Layer 2: Insight and NLP (Arya) — built, LLM runs pending the API key
+
+`insight.answer(question, role)` never raises and returns an answer card. Notes: `docs/handoff/layer2_insight.md`.
+
+- Scope guard (hard rules, then an LLM router, then a heuristic fallback) with refusal reasons: legal advice, protected grounds and their proxies (FSA and postal breakdowns), bulk PII, write actions, out of scope.
+- Editable intent chips, then **certified metrics** (14 of 15 metrics compile deterministically from the intent) or **LLM NL to SQL** (plan, SQL, retry on error), then a **sqlglot validator** (one SELECT, approved views only, no blocked columns, LIMIT), per-role views, small-group suppression (k = 5), and the answer card (number or table, SQL shown, sources, freshness, grounded summary, follow-ups).
+- BM25 policy RAG with gold-style citations (`POL-COLL-001 §5.2`), current document versions only, and a case look-up over call transcripts with names and phones masked.
+- **Offline dev score without any LLM: 17/21 overall, 5/8 on the held-out questions;** all 12 dev gold SQL statements reproduce exactly. The LLM path is tested with a mock but has not made a real call yet, because it needs `ANTHROPIC_API_KEY` (a full run is estimated at $1 to $2).
+
+### Governance, API, app and CI (Arya) — built
+
+- **1,419 columns tagged** in `governance/column_tags.yaml`: 18 protected, 47 proxies, **65 blocked from decisions**. Seven roles in `governance/roles.yaml` with masked per-role secure views. CI blocks the build if a protected attribute or proxy reaches a feature list or the gold C360.
+- FastAPI (`api/`: `/c360`, `/ask`, `/nba`, `/steward`, `/decisions`, `/replay`, governance endpoints), a six-page Streamlit app (`app/`: agent desktop, team lead, supervisor, data steward, analyst, audit), a decision log, and GitHub Actions CI.
+
+### Layer 3: Feature Store (Naman) — in progress (Naman)
+
+Structured features from history tables as of the decision date, text features from agent notes and call transcripts (LLM extraction, evaluated on the organisers' 500 public labels), one feature definition for training and serving with an offline Parquet store, an online SQLite store and a parity test. The interface is fixed in `docs/handoff/glue.md` §5 and `HANDOFF.md` §5 (`features/feature_list.yaml`, `data/features/text_insights.parquet`).
+
+### Layer 4: Models and Decisioning (Shardul) — in progress (Shardul)
+
+Policy guardrail, hardship safeguard (can only lower pressure), LightGBM models, optimiser, explanation cards, human review, backtest and fairness tests. The interface is fixed in `docs/handoff/glue.md` §6 and `HANDOFF.md` §6 (`decisioning/nba.py: recommend(case_id, as_of)`); the API and agent desktop already call it and show a placeholder until it exists.
+
+## Repo map
+
+| Path | What |
+|---|---|
+| `ingest/` | bronze loader, column profiler, silver reader (`views.py`) |
+| `dbt/` | silver and gold models and tests (dbt-duckdb) |
+| `identity/` | standardise, exact links, Splink 5, clustering, guards, steward queue and overrides, evaluation |
+| `dq/` | DQ issue register and report generator (and the drift monitor) |
+| `insight/` | Layer 2: scope guard, metric compiler, NL to SQL, validator, RAG, case look-up, answer card |
+| `eval/` | benchmark runner and scorer, unseen-question set |
+| `governance/` | column tags, roles, secure views, CI checks |
+| `contracts/` | gold data contract `c360_customer.yaml` and its validator |
+| `api/`, `app/` | FastAPI service and Streamlit app |
+| `features/`, `decisioning/` | Layer 3 and Layer 4 (in progress, Naman and Shardul) |
+| `scripts/` | data bundle tooling for the GitHub release |
+| `tests/` | unit, governance blocker and API tests |
+| `docs/` | architecture diagram, DQ report, handoff notes |
+| `submission/` | benchmark answers CSV |
+| `.github/workflows/ci.yml` | CI |
+
+## What changed from the design and why
+
+| Change | Why |
+|---|---|
+| Vulnerability and accessibility removed from the decision path. The safeguard uses financial-hardship signals only. `hardship_reason` is also treated as a proxy. | The organisers list both as protected attributes, not to be used in decisions. |
+| Splink 5, not Splink 4 | `uv` resolved Splink 5.0.0 (the design said 4) and the code was built and evaluated on it. The precision-first design (exact rules, given-name guard, steward queue) is unchanged. |
+| dbt-duckdb writing external Parquet. **Dagster is not used:** a Makefile (`make rebuild`, `make bootstrap`) and GitHub Actions orchestrate instead. | Fewer moving parts on an 8 GB laptop. Dagster was on the planned cut list. |
+| Layer 2 retrieval is **BM25 only** (rank-bm25). There are no bge-m3 embeddings, no DuckDB `vss` and no pgvector. | The document set is small and keyword search with citations was enough, so it saves a model to download and run. |
+| Layer 2 uses **our own certified-metric compiler** (`insight/metrics.py`) instead of the dbt Semantic Layer. | Fewer moving parts. The compiled SQL is deterministic and unit-tested, and the production path is unchanged. |
+| The benchmark path uses **raw-parity views**, and the DQ-corrected figure goes in the answer card caveat. | The organisers' gold answers use raw semantics: they count duplicate contacts and skip one date format. Matching them scores; the caveat keeps the correct number visible. |
+| A drift monitor with **our own PSI** (`dq/drift.py`, report in `docs/drift_report.md`) instead of Evidently. Great Expectations and Presidio are not used either: dbt tests plus our DQ register, and rule-based masking in the secure views and case look-up. | Cheaper and enough for the demo. These were on the planned cut list. |
+| Processed data ships through the **GitHub release `data-v1`** (gold, identity, DQ) and silver is built locally. | The upload link from our network is slow and flaky, so the 3 GB silver layer is built locally instead. It is deterministic. |
+| Identity matching is evaluated on **ground truth found in the data** (account snapshots, shared national-id hash) instead of hand-labelled pairs. Steward decisions feed back as overrides. | The labels turned out to be in the release, which answered the open question in PLAN §11 and saved the hand-labelling. |
+| Model IDs: `claude-sonnet-5-5` for Layer 2 and `claude-haiku-4-5` (Batches API) for extraction | The current model names differ from the design. |
+| The data-residency question is closed. | The data is synthetic and the organisers allow any API. |
+| Gold buckets are recomputed from DPD (31,659 repairs), and gold hardship takes the most protective of case, programme and recent-contact signals. | DPD missing and bucket mismatches are planted traps. The most protective hardship value can only lower pressure. |
+| Text extractor is evaluated on the organisers' 500 public labels. Text features come from notes and call transcripts, not voice WAVs. *(in progress, Naman)* | Faster and comparable across teams. Acoustic features could proxy protected attributes. |
+| Feature store, models and optimiser follow the design (Feast, LightGBM, OR-Tools); any substitutions are listed in `PLAN.md` §3. *(in progress, Naman and Shardul)* | To be confirmed by the layer owners when they finish. |
 
 ## AI tools used
 
-_Filled in at the end._
+> **TODO (team, before the 6 PM IST submission):** read this section and correct anything that is wrong. Naman and Shardul: add the tools you used in Layers 3 and 4 and what you used them for.
+
+- **Claude Code (Anthropic)** was used as the coding assistant to plan and build Layers 1 and 2, the governance, API and app glue, the data tooling and this documentation. It wrote and ran code, dbt models, tests and the diagram script under Arya's direction. Every change was reviewed by the team before commit, and each person committed their own work under their own GitHub account. Commits carry no AI attribution lines; the use is disclosed here instead.
+- **Claude API at runtime:** `claude-sonnet-5-5` for Layer 2 routing, NL to SQL, document answers and summaries, and the case look-up; `claude-haiku-4-5` (Batches API) is planned for bulk Layer 3 text extraction. Without `ANTHROPIC_API_KEY` the system falls back to rules and templates.
+- **No AI was used to hand-edit benchmark answers.** `submission/benchmark_answers.csv` is produced only by `eval/run_benchmark.py`.
+- **TODO (Naman):** AI tools used for Layer 3 (feature store, text extraction) and for what.
+- **TODO (Shardul):** AI tools used for Layer 4 (models, optimiser, explanations) and for what.
+
+## Who built what
+
+| Person | Built |
+|---|---|
+| **Arya Mirani** | Layer 1 (bronze, silver, identity resolution, gold, DQ report, data contract), Layer 2 (scope guard, NL to SQL, RAG, benchmark runner), governance, API, Streamlit shell, CI, data bundle, docs |
+| **Naman Aggarwal** | Layer 3: feature store (structured and text features, offline and online stores, parity test, LLM text extraction) — in progress |
+| **Shardul Joshi** | Layer 4: models and decisioning (guardrail, hardship safeguard, models, optimiser, explanations, human review, backtest) — in progress |
