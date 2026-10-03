@@ -303,7 +303,7 @@ node("ref", a0, rAy, 41, rAh, "Refuse with a reason",
      ec="#B45309")
 node("grd", a0 + 47, rAy, 52, rAh, "1. Scope guard",
      "hard rules, then an LLM router,\nthen a heuristic fallback:\nmetric / policy / case / refuse",
-     "Claude Sonnet 5.5 + rules", theme="L2", badges=(AI,))
+     "gpt-oss-120b (DeepInfra) + rules", theme="L2", badges=(AI,))
 node("int", a0 + 105, rAy, a1 - (a0 + 105), rAh, "2. Editable intent chips",
      "metric, filters, dimensions, time shown\nas chips; the user fixes a misread and\nrecompile() re-runs it with no LLM",
      None, theme="L2", badges=(HUMAN, AI))
@@ -323,7 +323,7 @@ node("met", xB[2], rBy, wB, rBh, "3c. Certified metrics",
      "metric compiler, no LLM", theme="L2")
 node("sql", xB[3], rBy, wB, rBh, "3d. NL to SQL",
      "LLM plan = chips + SQL over the\nviews; retry on error; certified\ntemplate preferred when it applies",
-     "Claude Sonnet 5.5", theme="L2", badges=(AI,))
+     "gpt-oss-120b via DeepInfra", theme="L2", badges=(AI,))
 # routing buses
 midA = rAy + rAh + 2.1
 gx = NODES["grd"][0] + NODES["grd"][2] / 2
@@ -359,7 +359,7 @@ node("sf", b0, rAy, wC, rAh, "Structured features",
      None, theme="L3", dashed=True)
 node("tf", b0 + wC + 4, rAy, wC, rAh, "Text features",
      "hardship likelihood + evidence quote,\nstated reason, promise, dispute,\ncomplaint, sentiment",
-     "Claude Haiku 4.5 (Batches)", theme="L3", dashed=True, badges=(AI,))
+     "rules + low-cost LLM (planned)", theme="L3", dashed=True, badges=(AI,))
 reg_y, reg_h = rBy, 14.5
 node("reg", b0, reg_y, b1 - b0, reg_h, "Feature registry: one definition for training and serving",
      "owner, family, sources; decision_allowed = yes / safeguard_only / no\n"
