@@ -86,8 +86,16 @@ def parse_time(q: str) -> TimeWindow | None:
     return None
 
 
+# Cues the rule parser cannot express: answer None rather than a misleading certified number.
+UNSUPPORTED = re.compile(r"\bpilot\b|certified|\bagents? (who|that|with)\b|do agents|higher|lower|versus|\bvs\b|"
+                         r"correlat|driver|why|trend|per week|weekly|daily|each day|excluding|except|top \d+|"
+                         r"which (agent|customer|case)", re.I)
+
+
 def parse_intent(question: str) -> Intent | None:
     q = question.lower()
+    if UNSUPPORTED.search(q) and not re.search(r"champion|challenger", q):
+        return None
     metric = next((mid for mid, pat in METRIC_PATTERNS if re.search(pat, q)), None)
     if metric is None:
         return None

@@ -96,6 +96,9 @@ def render(f: CallFacts) -> str:
 
 # ---------------------------------------------------------------- PII masking
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
+_DOB = re.compile(r"\b((jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2},? (19|20)\d{2}|\d{1,2} (janv|févr|mars|"
+                  r"avr|mai|juin|juil|août|sept|oct|nov|déc)[a-zé]*\.? (19|20)\d{2}|(19|20)\d{2}[-/]\d{1,2}[-/]\d{1,2}|"
+                  r"\d{1,2}[-/]\d{1,2}[-/](19|20)\d{2})\b", re.I)
 _PHONE = re.compile(r"(\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}")
 _SPEAK_WITH = re.compile(r"((?:speak|talk) (?:with|to)|parler (?:à|avec)|joindre) ([A-ZÀ-Ý][\w'’-]+(?: [A-ZÀ-Ý][\w'’-]+){0,2})")
 _THIS_IS = re.compile(r"((?:this is|it's|ici|c'est)) ([A-ZÀ-Ý][a-zà-ÿ]+)(?= (?:calling|with|from|de la|de))")
@@ -103,6 +106,7 @@ _THIS_IS = re.compile(r"((?:this is|it's|ici|c'est)) ([A-ZÀ-Ý][a-zà-ÿ]+)(?= 
 
 def mask_text(text: str, names: list[str] | None = None) -> str:
     t = _EMAIL.sub("[EMAIL]", text)
+    t = _DOB.sub("[DATE]", t)
     t = _PHONE.sub("[PHONE]", t)
     t = _SPEAK_WITH.sub(lambda m: f"{m.group(1)} [CUSTOMER]", t)
     t = _THIS_IS.sub(lambda m: f"{m.group(1)} [AGENT]", t)
@@ -142,7 +146,8 @@ REASON_RULES = [
     ("reduced_income", _R(r"(hours|shifts)\b.{0,25}\b(cut|reduced|cut back|slashed)|reduced hours|fewer (hours|shifts)|"
                           r"\d days a week|only getting|pay cut|less work|heures.{0,25}(coupées|réduites)|"
                           r"jours par semaine|moins d'heures|income (dropped|went down|was reduced)|reduced income|"
-                          r"commission|overtime (was|got) cut")),
+                          r"commission|overtime|making less|earning less|less (money|income) (now|coming)|"
+                          r"income is down|hours are down|gagne moins|moins de revenus")),
     ("bereavement", _R(r"passed away|funeral|died|décéd|funérailles")),
     ("strike_lockout", _R(r"\bstrike\b|lockout|lock-out|grève")),
 ]

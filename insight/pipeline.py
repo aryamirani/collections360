@@ -101,10 +101,10 @@ def _metric(question: str, role: str, card: AnswerCard) -> AnswerCard:
     return card
 
 
-def _policy(question: str, card: AnswerCard, extra: str | None = None) -> AnswerCard:
+def _policy(question: str, card: AnswerCard, extra: str | None = None, incident: bool = False) -> AnswerCard:
     from insight.rag import answer_doc
 
-    r = answer_doc(question, extra_context=extra)
+    r = answer_doc(question, extra_context=extra, incident=incident)
     card.answer_text = r.answer
     card.summary = r.summary
     for ref in r.citations:
@@ -160,7 +160,7 @@ def _incident(question: str, role: str, card: AnswerCard) -> AnswerCard:
             extra = rows_to_csv(res.columns, res.rows[:40])
         except Exception as e:
             card.caveats.append(f"supporting data query failed: {str(e)[:120]}")
-    card = _policy(question, card, extra=extra)
+    card = _policy(question, card, extra=extra, incident=True)
     if extra:
         card.summary = (card.summary + "\nSupporting data:\n" + extra).strip()
     return card

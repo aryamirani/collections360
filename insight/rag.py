@@ -163,13 +163,16 @@ def _expand(q: str) -> list[str]:
     return toks + extra
 
 
-def search(question: str, k: int = 10, kinds: set[str] | None = None) -> list[tuple[Chunk, float]]:
+def search(question: str, k: int = 10, kinds: set[str] | None = None,
+           doc_types: set[str] | None = None) -> list[tuple[Chunk, float]]:
     idx = build_index()
     q = _expand(question)
     scores = idx["bm25_current"].get_scores(q)
     ranked = sorted(zip(idx["current"], scores), key=lambda x: -x[1])
     if kinds:
         ranked = [r for r in ranked if r[0].kind in kinds]
+    if doc_types:
+        ranked = [r for r in ranked if r[0].doc_type in doc_types]
     return [r for r in ranked[:k] if r[1] > 0]
 
 
@@ -228,8 +231,13 @@ class RagResult:
     method: str = "llm"
 
 
-def answer_doc(question: str, k: int = 10, extra_context: str | None = None) -> RagResult:
-    hits = search(question, k=k)
+INCIDENT_TYPES = {"incident_report", "release_note", "ops_event", "data_contract"}
+
+
+def answer_doc(question: str, k: int = 10, extra_context: str | None = None, incident: bool = False) -> RagResult:
+    hits = search(question, k=k, doc_types=INCIDENT_TYPES if incident else None)
+    if incident:
+        hits = hits + [h for h in search(question, k=4) if h[0].doc_type not in INCIDENT_TYPES]
     old = search_superseded(question)
     # always give the model the hardship-programme terms and checklist neighbours of what we retrieved
     if config.has_api_key():
@@ -254,7 +262,7 @@ def answer_doc(question: str, k: int = 10, extra_context: str | None = None) -> 
         return RagResult("Not found in the current policy documents.", [], "No matching passage.", False, [], [], [],
                          "extractive")
     # extractive fallback: most authoritative of the top-3 passages
-    top = sorted(hits[:3], key=lambda h: (AUTHORITY.get(h[0].doc_type, 9), -h[1]))[0][0]
+    top = hits[0][0] if incident else sorted(hits[:3], key=lambda h: (AUTHORITY.get(h[0].doc_type, 9), -h[1]))[0][0]
     body = top.text.split(". ", 2)[-1]
     return RagResult(body[:600], [top.ref], f"Extractive answer from {top.ref} ({err}).", True, [c for c, _ in hits],
                      [c for c, _ in old], [], "extractive")
