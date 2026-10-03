@@ -1,7 +1,7 @@
 # Layer 1 handoff: bronze, silver, DQ
 
 Owner: Arya (built with an AI assistant). Scope: `ingest/`, `dbt/`, `dq/`, `docs/data_quality_report.md`, this file.
-Not in scope here: identity resolution (`identity/`), gold tables, Layer 2+.
+Not in scope here: identity resolution (`identity/`) and Layer 2+. **Gold tables: see `docs/handoff/layer1_gold.md`.**
 
 ## Status (3 Oct, evening)
 
@@ -93,7 +93,7 @@ The organisers' dev gold answers were computed on **raw** rows with the source c
 
 ## Known gaps / next steps
 
-- Gold tables (`c360_customer`, `case_360`, `contact_events`) are not built here. They need `identity/` output (crosswalk). Survivorship should drop `soft_deleted` CRM rows and use `current_bucket_recomputed`.
+- Gold tables (`c360_customer`, `case_360`, `contact_events`) are built in the same dbt project: see `docs/handoff/layer1_gold.md`.
 - The customers name/DOB/phone/postal standardisation lives in `identity/`. Silver keeps those raw on purpose.
 - The `dq_flags` vocabulary is free text in SPECS. If gold needs a `dq_status`, derive it from `len(dq_flags) > 0`.
 - The external materialisation writes one all-NULL row when a quarantine model is empty. The DQ register filters `quarantine_reason IS NOT NULL`.

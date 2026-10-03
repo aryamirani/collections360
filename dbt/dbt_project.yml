@@ -15,6 +15,9 @@ vars:
   bronze_root: data/bronze
   silver_root: data/silver
   quarantine_root: data/quarantine
+  gold_root: data/gold
+  identity_root: data/identity
+  auto_link_threshold: 0.95
   snapshot_date: "2026-09-28"     # business "today"; never the wall clock
   sample_rows: 0                  # >0: limit every bronze source (development runs only)
 
@@ -26,6 +29,9 @@ models:
       +materialized: external
       +options: {compression: zstd}
     quarantine:
+      +materialized: external
+      +options: {compression: zstd}
+    gold:
       +materialized: external
       +options: {compression: zstd}
 

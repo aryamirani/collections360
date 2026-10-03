@@ -14,7 +14,7 @@ import json
 
 import pandas as pd
 
-from ingest.common import BRONZE, DQ_DIR, REPO, SILVER
+from ingest.common import BRONZE, DQ_DIR, GOLD, REPO, SILVER
 
 OUT = REPO / "docs" / "data_quality_report.md"
 
@@ -56,6 +56,17 @@ def render() -> str:
             f"({man.bronze_bytes.sum() / 1e9:.2f} GB Parquet); row counts match the release README for "
             f"{int((man.rows_landed == man.rows_expected_readme).sum())} of {len(man)} tables."
         )
+    gold_files = sorted(GOLD.glob("*.parquet"))
+    if gold_files:
+        import duckdb
+
+        g = duckdb.connect()
+        counts = ", ".join(
+            f"`{p.stem}` {g.execute(f'SELECT count(*) FROM read_parquet(?)', [p.as_posix()]).fetchone()[0]:,}"
+            for p in gold_files
+        )
+        out.append(f"**Gold:** {counts} rows in `data/gold/`. Contract rules Q1-Q10 are listed with the register "
+                   "(type `contract_rule`).")
     silver_files = sorted(SILVER.glob("*.parquet"))
     out.append(f"**Silver:** {len(silver_files)} tables in `data/silver/`. **Issues registered:** {len(issues)}.")
     if not quar.empty:
@@ -110,7 +121,10 @@ def render() -> str:
         out.append("These rules run on every build (and in silver) but found nothing in this release:")
         out.append("")
         for _, r in clean.iterrows():
-            out.append(f"- {r.issue_id} {r.table}.{r.column}: {r.description} Handling if it appears: {r.handling}")
+            extra = ""
+            if isinstance(r.breakdown, str) and r.breakdown:
+                extra = " (" + "; ".join(f"{k.replace('_', ' ')} = {v:,}" for k, v in json.loads(r.breakdown).items()) + ")"
+            out.append(f"- {r.issue_id} {r.table}.{r.column}: {r.description}{extra} Handling: {r.handling}")
         out.append("")
 
     # quarantine

@@ -36,3 +36,14 @@ sources:
   - name: ops_events
   - name: geo_reference
   - name: code_lookups
+- name: identity
+  description: Identity resolution outputs (identity/, docs/handoff/layer1_identity.md).
+  meta:
+    external_location: read_parquet('{{ var("identity_root") }}/{name}.parquet')
+  tables:
+  - name: identity_crosswalk
+  - name: account_crosswalk
+  - name: golden_summary
+  - name: steward_queue
+  - name: relationships
+  - name: party_records

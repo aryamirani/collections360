@@ -22,6 +22,7 @@ DATA = REPO / "data"
 BRONZE = DATA / "bronze"
 SILVER = DATA / "silver"
 QUARANTINE = DATA / "quarantine"
+GOLD = DATA / "gold"
 DQ_DIR = DATA / "dq"
 TMP = DATA / "tmp"
 

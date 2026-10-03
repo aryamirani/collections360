@@ -30,3 +30,6 @@ features/feature_repo/data/
 
 # organiser material
 CIBC Hackathon Build Phase - Instructions.pdf
+
+# dbt anonymous user id
+dbt/.user.yml

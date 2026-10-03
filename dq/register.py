@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from ingest.common import DQ_DIR, QUARANTINE, REPO, SILVER, bronze_source, connect, load_schema, sql_str
+from ingest.common import DQ_DIR, GOLD, QUARANTINE, REPO, SILVER, bronze_source, connect, load_schema, sql_str
 
 RUN_RESULTS = REPO / "dbt" / "target" / "run_results.json"
 
@@ -481,6 +481,62 @@ CHECKS: list[dict] = [
 ]
 
 
+def contract_rule_rows(con, results: dict, start: int) -> list[dict]:
+    """Gold contract quality rules (contracts/c360_customer.yaml Q1-Q10) evaluated on data/gold/c360_customer.parquet."""
+    import yaml
+
+    contract = REPO / "contracts" / "c360_customer.yaml"
+    gold = GOLD / "c360_customer.parquet"
+    if not (contract.exists() and gold.exists()):
+        return []
+    rules = yaml.safe_load(contract.read_text())["quality_rules"]
+    table = f"read_parquet({sql_str(gold.as_posix())})"
+    total = int(con.execute(f"SELECT count(*) FROM {table}").fetchone()[0])
+    gold_cols = {r[0] for r in con.execute(f"DESCRIBE SELECT * FROM {table}").fetchall()}
+    protected = set()
+    tags_path = REPO / "governance" / "column_tags.yaml"
+    if tags_path.exists():
+        for cols in yaml.safe_load(tags_path.read_text())["columns"].values():
+            protected |= {c for c, m in cols.items() if m.get("tag") == "Protected attribute" or m.get("proxy")}
+    out = []
+    for i, r in enumerate(rules):
+        rid = r["id"]
+        if rid == "Q8":
+            n = len(gold_cols & protected)
+        elif rid == "Q9":
+            n = int(con.execute(
+                f"SELECT count(*) FROM {table} c WHERE open_case_id IS NOT NULL AND open_case_id NOT IN "
+                f"(SELECT case_id FROM read_parquet({sql_str((GOLD / 'case_360.parquet').as_posix())}) WHERE is_open)"
+            ).fetchone()[0])
+        elif r.get("sql"):
+            n = int(con.execute(r["sql"].replace("{table}", table)).fetchone()[0] or 0)
+        else:
+            continue
+        repaired = int(con.execute(
+            f"SELECT count(*) FROM {table} WHERE len(list_filter(dq_issues, x -> starts_with(x, '{rid}_'))) > 0"
+        ).fetchone()[0])
+        tests = {k: v for k, v in results.items() if k.startswith(rid.lower() + "_")}
+        status = ", ".join(f"{k}: {v['status']}" for k, v in sorted(tests.items())) or "contract SQL only"
+        out.append({
+            "issue_id": f"DQ-{start + i:03d}",
+            "status": "found" if n > 0 else "checked_no_rows",
+            "table": "c360_customer (gold)",
+            "column": rid,
+            "issue_type": "contract_rule",
+            "description": f"{rid} {r['name']}: {r['check']} (threshold {r.get('threshold')}).",
+            "rows_affected": n,
+            "table_rows": total,
+            "pct_affected": round(100.0 * n / total, 3) if total else None,
+            "breakdown": json.dumps({"rows_repaired_during_build": repaired}) if repaired else None,
+            "handling": f"Enforced on every build ({status}); on failure: {r.get('action')}.",
+            "detected_by": "dbt test (gold) + contract SQL",
+            "source_hint": "contracts/c360_customer.yaml (DC-COLL-360)",
+            "dbt_test": ", ".join(sorted(tests)) or None,
+            "dbt_test_failures": sum((v["failures"] or 0) for v in tests.values()) if tests else None,
+        })
+    return out
+
+
 def dbt_results() -> dict[str, dict]:
     if not RUN_RESULTS.exists():
         return {}
@@ -539,6 +595,7 @@ def main() -> None:
         })
         print(f"DQ-{i:03d} {t:28s} {c['issue_type']:20s} {n:>10,d}  {extra or ''}", flush=True)
 
+    rows += contract_rule_rows(con, results, start=len(rows) + 1)
     df = pd.DataFrame(rows)
     DQ_DIR.mkdir(parents=True, exist_ok=True)
     df.to_parquet(DQ_DIR / "dq_issues.parquet", index=False)

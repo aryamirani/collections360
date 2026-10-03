@@ -1,0 +1,59 @@
+version: 2
+
+models:
+  - name: c360_customer
+    description: "Golden customer view, one row per golden_customer_id at as_of_date (contract DC-COLL-360, contracts/c360_customer.yaml)."
+    data_tests:
+      - unique_combination:
+          name: q1_unique_golden_id
+          arguments: {columns: [golden_customer_id, as_of_date]}
+          config: {severity: error}
+      - expression_true:
+          name: q3_bucket_consistency
+          arguments:
+            expression: "worst_dpd >= 0 and worst_dpd_bucket is not distinct from {{ c360_dpd_bucket('worst_dpd') }}"
+      - expression_true:
+          name: q7_bureau_range
+          arguments: {expression: "bureau_risk_score between 300 and 900"}
+    columns:
+      - name: golden_customer_id
+        data_tests: [not_null]
+      - name: match_status
+        data_tests:
+          - accepted_values:
+              name: q10_match_status_codes
+              arguments: {values: [singleton, exact_linked, auto_linked, steward_confirmed, pending_review]}
+      - name: hardship_source
+        data_tests:
+          - accepted_values:
+              name: q10_hardship_source_codes
+              arguments: {values: [agent_coded, customer_form, model, llm_flag]}
+      - name: worst_dpd_bucket
+        data_tests:
+          - accepted_values:
+              name: q10_worst_dpd_bucket_codes
+              arguments: {values: [current, "1-30", "31-60", "61-90", "91-120", "121-150", "151-180", "180+"]}
+      - name: open_case_id
+        data_tests:
+          - relationships:
+              name: q9_open_case_exists
+              arguments: {to: "ref('case_360')", field: case_id}
+
+  - name: case_360
+    description: "One row per collections case with the customer's golden id and key case state."
+    columns:
+      - name: case_id
+        data_tests: [unique, not_null]
+      - name: golden_customer_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: "ref('c360_customer')", field: golden_customer_id}
+
+  - name: contact_events
+    description: "Unified, de-duplicated contact history with the golden id."
+    columns:
+      - name: contact_id
+        data_tests: [unique, not_null]
+      - name: golden_customer_id
+        data_tests: [not_null]

@@ -26,7 +26,7 @@ from datetime import datetime
 import duckdb
 import pandas as pd
 
-from ingest.common import BRONZE, QUARANTINE, RAW, SILVER, TMP, connect, load_schema, qident, raw_source, sql_str
+from ingest.common import BRONZE, GOLD, QUARANTINE, RAW, SILVER, TMP, connect, load_schema, qident, raw_source, sql_str
 
 
 def _hash_expr(columns: list[str], cast: bool) -> str:
@@ -121,7 +121,7 @@ def main(argv: list[str] | None = None) -> None:
     batch_id = f"BRZ_{now:%Y%m%d_%H%M%S}"
     extract_ts = f"{now:%Y-%m-%d %H:%M:%S}"
     # dbt-duckdb's COPY does not create parent folders, so the silver/quarantine roots are made here.
-    for d in (BRONZE, SILVER, QUARANTINE, TMP / "dbt"):
+    for d in (BRONZE, SILVER, QUARANTINE, GOLD, TMP / "dbt"):
         d.mkdir(parents=True, exist_ok=True)
 
     con = connect()

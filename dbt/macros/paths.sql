@@ -14,3 +14,7 @@
 {{ source('bronze', name) }}
 {%- endif -%}
 {%- endmacro %}
+
+{% macro gold_location(name) -%}
+{{ var('gold_root') }}/{{ name }}.parquet
+{%- endmacro %}
