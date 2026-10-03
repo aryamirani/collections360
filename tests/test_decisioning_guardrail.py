@@ -1,3 +1,4 @@
+# ruff: noqa: DTZ001  (decision times are naive customer-local datetimes by design)
 """Layer 4 guardrail: one unit test per contact rule (synthetic contexts, no data needed).
 
 `TRIGGERS` holds, for every rule id in governance/policy_rules/contact_rules.yaml, a context that makes the rule

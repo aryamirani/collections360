@@ -9,7 +9,7 @@ from api.schemas import HardshipInfo
 from decisioning.actions import ACTIONS
 from decisioning.context import make_context
 from decisioning.guardrail import evaluate
-from decisioning.safeguard import _program_from_row, apply, check_programs, detect_signals, load_rules
+from decisioning.safeguard import _program_from_row, apply, check_programs, load_rules
 from governance import tags
 
 # Same shape as hardship_programs.csv (current 2026.1 versions).
@@ -140,7 +140,7 @@ def test_script_requires_acknowledge_and_offer_first():
 
 def test_safeguard_never_adds_actions_the_guardrail_blocked():
     _, g, sg = run(case_hardship_flag=True, consent_call=False)
-    assert set(a.action for a in sg.allowed) <= set(g.allowed_actions())
+    assert {a.action for a in sg.allowed} <= set(g.allowed_actions())
     assert "refer_hardship_specialist" not in [a.action for a in sg.allowed]
 
 

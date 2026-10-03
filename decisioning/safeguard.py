@@ -40,6 +40,8 @@ RAW_PROGRAMS = REPO / "maple_data" / "maple_collections_release" / "data" / "har
 
 LEVEL_RANK = {"none": 0, "possible": 1, "clear": 2}
 SOURCE_LITERALS = ("agent_coded", "customer_form", "model", "llm_flag")
+SOURCE_PHRASE = {"agent_coded": "by an agent", "customer_form": "from the customer's hardship form",
+                 "model": "by the bank's model", "llm_flag": "from notes or calls"}
 
 
 @lru_cache(maxsize=4)
@@ -299,9 +301,9 @@ class SafeguardResult:
             elif s.id == "HS-SIG-PLAN":
                 parts.append("a hardship plan is active")
             elif s.id == "HS-SIG-CASE":
-                parts.append(f"hardship recorded on the case ({(s.source or 'recorded').replace('_', ' ')})")
+                parts.append(f"flagged on the case {SOURCE_PHRASE.get(s.source or '', 'by an agent')}")
             elif s.id == "HS-SIG-CUSTOMER" and not any(x.id == "HS-SIG-CASE" and x.active for x in self.signals):
-                parts.append(f"hardship recorded for the customer ({(s.source or 'recorded').replace('_', ' ')})")
+                parts.append(f"flagged for the customer {SOURCE_PHRASE.get(s.source or '', 'by an agent')}")
         return "; ".join(parts)
 
     def hardship_info(self) -> HardshipInfo:
