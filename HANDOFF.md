@@ -1,146 +1,143 @@
 # HANDOFF: read this first
 
-This is the living handoff doc for **Collections360** (team TooManyCooks, CIBC hackathon build phase). If you are a teammate's AI assistant picking up this repo, read this file, then `PLAN.md`, then the area notes in `docs/handoff/` for the layer you are working on.
+Living handoff doc for **Collections360** (team TooManyCooks, CIBC hackathon build phase). If you are a teammate's AI assistant picking up this repo, read this file, then `PLAN.md` §6 for your layer, then `docs/handoff/<area>.md` for anything you build on.
 
-**Deadline: 4 Oct 2026, 9:00 PM IST. Commits after that are ignored.** Extra benchmark questions drop at 7:00 PM IST on 4 Oct.
+**Deadline: 4 Oct 2026, 9:00 PM IST. Commits after that are ignored.** The extra benchmark questions drop at 7:00 PM IST on 4 Oct.
 
 ---
 
-## 1. Who owns what
+## 0. Quickstart (fresh clone → working system)
+
+```bash
+gh repo clone aryamirani/collections360 && cd collections360
+gh auth login            # if not already: needed to pull the prebuilt data release
+make bootstrap           # env + raw data (HuggingFace) + prebuilt data (GitHub release) or rebuild + L2 cache
+cp .env.example .env     # then set ANTHROPIC_API_KEY (Layer 2 LLM path, Layer 3 text extraction)
+make test                # ~170 tests
+make app                 # Streamlit on :8501 (role selector in the sidebar)
+make api                 # FastAPI on :8000 (/docs)
+```
+
+- `make bootstrap` is idempotent:
+  - It downloads the public raw dataset from HuggingFace (~2.3 GB zip, fast).
+  - It pulls the prebuilt derived data from GitHub release `data-v1`: gold, identity, DQ/quarantine and silver, ~4.3 GB.
+  - If any of that isn't uploaded yet, it rebuilds from raw with `make rebuild` (~25 min on an 8 GB laptop).
+- See what the release holds: `make data-status`. Rebuild everything yourself: `make rebuild`. Publish refreshed data: `make data-push`.
+- `make help` lists every target. All targets use `uv` (Python 3.12).
+
+## 1. Who owns what / status
 
 | Layer | Owner | Status |
 |---|---|---|
-| 1. Data Product Factory (bronze/silver/gold, identity resolution, DQ report, data contract) | Arya | **done** (see `docs/handoff/layer1_*.md`) |
-| 2. Insight and NLP (scope guard, NL→SQL, RAG, `run_benchmark.py`) | Arya | **built; LLM runs pending the API key** (see `docs/handoff/layer2_insight.md`) |
-| Glue (governance tags, secure views, app shell, API interfaces, CI) | Arya | **done** (see `docs/handoff/glue.md`) |
-| 3. Feature Store (structured + text features, Feast, parity test, LLM text extraction) | **Naman** | not started: picks up from this doc |
-| 4. Models and Decisioning (guardrail, hardship safeguard, LightGBM, optimiser, explanations, human review, backtest) | **Shardul** | not started: picks up from this doc |
-
-The full task list per layer is in `PLAN.md` §6, and the timeline is in §7.
+| 1. Data Product Factory | Arya | **Done.** Bronze → silver (dbt) → gold C360, identity resolution, DQ report, data contract |
+| 2. Insight and NLP | Arya | **Built.** Offline dev score 17/21. LLM path needs `ANTHROPIC_API_KEY` (then re-run the benchmark) |
+| Glue: governance, contract, API, app, CI | Arya | **Done.** Placeholders wired for Naman and Shardul |
+| 3. Feature Store (structured + text features, Feast, parity test, LLM text extraction) | **Naman** | **Ready to start.** See §5 |
+| 4. Models and Decisioning (guardrail, hardship safeguard, models, optimiser, explanations, review, backtest) | **Shardul** | **Ready to start.** See §6 |
 
 ## 2. Rules (non-negotiable)
 
-- **No protected attributes in decisions:** gender, marital status, citizenship, household, newcomer, accessibility, vulnerability, accent, plus our proxies: age/age_band, `fsa_income_index`, `urban_rural`, child-benefit deposits, voice features. The tag list is in `governance/column_tags.yaml`. They may be used **only** for offline fairness tests.
-- Every decision shown to an agent has a plain-English reason. A human can review anything that affects a customer. Financial hardship must be flagged.
+- **No protected attributes in decisions:** gender, marital status, citizenship, household, newcomer, accessibility, vulnerability, accent, plus proxies (age/age_band, FSA/postal, `fsa_income_index`, `urban_rural`, child-benefit/pension flags, salutation, voice features…).
+  - The authoritative list is `governance/column_tags.yaml`: 18 protected, 47 proxies, 65 columns with `decision_allowed: no`.
+  - Protected columns may be used **only** for offline fairness tests (`model_risk` role).
+- Every decision shown to an agent has a plain-English reason. A human can review anything that affects a customer. Financial hardship must be flagged (it can lower pressure, never raise it).
 - **Commits:** plain messages, **no Claude/AI co-author lines** (AI usage is disclosed in the README at the end). Each teammate commits their own work under their own GitHub account.
-- **Never commit data.** `maple_data/` and `data/` are gitignored.
-- Use the snapshot date **2026-09-28** as "today" everywhere, never the wall clock.
+- **Never commit data** (`maple_data/`, `data/`, `dist/` are gitignored). Publish data through the release (`make data-push`).
+- "Today" is the snapshot date **2026-09-28** everywhere, never the wall clock.
 
-## 3. Environment
+## 3. Environment and machine notes
 
-```bash
-uv sync                       # Python 3.12 venv in .venv (machine python is 3.14: don't use it)
-cp .env.example .env          # set ANTHROPIC_API_KEY
-# dataset (already downloaded on Arya's machine; ~9.4 GB)
-uv run hf download nuxsh/maple-collections-hackathon --repo-type dataset --local-dir maple_data --exclude "maple_collections_voice.zip"
-cd maple_data && unzip maple_collections_release.zip
-```
+- Python 3.12 via `uv` (`uv sync`). LLM models: `claude-sonnet-5-5` (reasoning/SQL) and `claude-haiku-4-5` (bulk extraction; use the Batches API).
+- **8 GB laptop limits:** DuckDB `memory_limit` 3 GB or less, threads 4 or fewer. Develop on samples and run full-data jobs one at a time.
+- **DuckDB locking:** layers exchange data through **Parquet under `data/`**. Only dbt writes `data/warehouse.duckdb`. Everyone else uses in-memory DuckDB over Parquet.
+- **dbt** must be run from the repo root (`uv run dbt build --project-dir dbt --profiles-dir dbt`).
+- **Optional:** Arya's IIIT Ada HPC (`ssh ada`, Slurm `-A research -p u22`, project at `~/c360` with the raw data and venv). It is only reachable on the campus network, and the Mac↔Ada link is slow, so use it only for jobs whose inputs are already there.
 
-- **Raw data root:** `maple_data/maple_collections_release/` (`data/`, `files/`, `labels/`, `schema/`, `DATA_DICTIONARY.xlsx`)
-- **LLM models:** `claude-sonnet-5-5` (Layer 2 reasoning/SQL) and `claude-haiku-4-5` (bulk extraction, use the Batches API)
-- **Machine limits (Arya's Mac: 8 GB RAM, 8 cores):** set DuckDB `memory_limit` to 3 GB or less and threads to 4 or fewer per process. Develop on samples and run full jobs one at a time.
-- **DuckDB file locking:** only one process can hold a `.duckdb` file for writing, so layers exchange data through **Parquet files under `data/`**, not a shared DB file. Services open DuckDB in-memory, or read-only after the build.
+## 4. Data products (what exists under `data/`)
 
-## 4. Data layout and interfaces
-
-| Path | Written by | What |
+| Path | What | Key columns / notes |
 |---|---|---|
-| `data/bronze/<table>/` | L1 | raw → Parquet, plus `batch_id`, `record_hash`, `extract_ts` |
-| `data/silver/<table>.parquet` | L1 (dbt) | typed, deduped, standardised, schema drift mapped |
-| `data/identity/` | L1 | `party_records`, `match_pairs`, `identity_crosswalk`, `steward_queue` |
-| `data/gold/` | L1 | `c360_customer`, `case_360`, `contact_events` |
-| `data/dq/dq_issues.parquet` | L1 | issue register → `docs/data_quality_report.md` |
-| `data/features/` | L3 (Naman) | offline store; SQLite online store |
-| `data/decisions/` | L4 (Shardul) | decision log |
+| `maple_data/maple_collections_release/` | raw release (31 tables, transcripts, docs, labels, dictionary) | read ids as text; see §8 traps |
+| `data/silver/<table>.parquet` (31) | typed, deduped, drift-mapped; **source column names** | `dq_flags VARCHAR[]` per row; unified `channel`; `*_recomputed` buckets; padded CIFs. Reader: `ingest/views.py::register_silver_views(con)` |
+| `data/quarantine/` | rows held back (127,526 re-keyed duplicate contacts) | `quarantine_reason`, `duplicate_of_key` |
+| `data/identity/identity_crosswalk.parquet` | source key → `golden_customer_id` | `system` ∈ crm/cards/lending/core/collections, `source_key`, `match_prob`, `rule` |
+| `data/identity/account_crosswalk.parquet` | `account_id` → `golden_customer_id` | joins account-keyed tables directly |
+| `data/identity/golden_summary.parquet`, `steward_queue.parquet` | per-customer match summary; 6,103 review items | `min_match_confidence`, `what_differs` |
+| `data/gold/c360_customer.parquet` | **golden C360**: 1,017,474 rows, contract `contracts/c360_customer.yaml` | consents (most restrictive), `contact_restrictions`, exposure, worst DPD, open case/PTP, bureau, hardship, `field_lineage`, `dq_status` |
+| `data/gold/case_360.parquet` | 367,229 cases with golden id + case state | guardrail inputs: case flags, bucket, queue, strategy/test cell |
+| `data/gold/contact_events.parquet` | 2.56M deduped contacts with golden id | unified `channel`, outcomes, RPC, PTP |
+| `data/dq/` | `dq_issues.parquet` (58 checks), `profile.parquet` | rendered to `docs/data_quality_report.md` |
 
-**Planned contracts** (PLAN.md §5): `governance/column_tags.yaml`, `contracts/c360_customer.yaml`, Pydantic `NBAResponse` / `AnswerCard` in `api/schemas.py`. These are updated as built (see §5).
+**Joins:**
+- CRM-keyed rows: `system='crm' AND source_key=crm_customer_id`
+- Bureau / external: `system='core' AND source_key=lpad(bank_subject_ref,10,'0')`
+- Accounts: via `account_crosswalk`
 
-## 5. Status board
+## 5. Naman: Layer 3 (Feature Store) starting point
 
-_Updated as work lands. Newest first._
+Brief: `PLAN.md` §6 "Layer 3" + "Layer 3 text features". The interface contract is in `docs/handoff/glue.md` §5.
 
-- **3 Oct ~19:15 IST: L1 GOLD DONE. Layers 1 and 2 and the glue are integrated end to end on real data.**
-  - Gold tables in `data/gold/`: `c360_customer` (1,017,474 rows), `case_360` (367,229) and `contact_events` (2.56M). Contract Q1–Q10 all pass. `make contract-check` passes, pytest gives 169 passed.
-  - The API `/c360/{id}` serves from gold, `/ask` (POST) answers through Layer 2, and refusals work.
-  - Full rebuild: `uv run python -m ingest.pipeline` (bronze → profile → dbt silver+gold → DQ), then `uv run python -m identity.run`, then `uv run dbt build --project-dir dbt --profiles-dir dbt --select gold`. Details in `docs/handoff/layer1_gold.md`.
-  - **For Naman:** join `text_insights` (the LLM hardship flag) into gold `int_c360_activity` when Layer 3 produces it.
-  - **For Shardul:** gold `case_360` + `c360_customer` hold the guardrail inputs (consents, contact_restrictions, permitted hours, language) and the case state.
-- **3 Oct ~18:30 IST: Glue DONE** (details in `docs/handoff/glue.md`). CI is green and every step is now blocking.
-  - `governance/column_tags.yaml` covers 1,419 columns: 18 protected, 47 proxies, 65 blocked from decisions.
-  - `governance/roles.yaml` (7 roles) + `views.py` (per-role masked views).
-  - `contracts/c360_customer.yaml` (DC-COLL-360, 65 columns, Q1–Q10 with SQL; check with `make contract-check`).
-  - FastAPI `api/`, Streamlit `app/` (6 pages), Makefile, CI.
-  - Run: `make api`, `make app`, `make help`.
-- **Interfaces for Naman (L3) and Shardul (L4).** Full detail in `docs/handoff/glue.md` §5–6.
-  - **Naman:** write `features/feature_list.yaml` (`features:` list with `feature_name, entity, family, source: [table.column], decision_allowed: yes|safeguard_only|no, owner`). CI blocks protected/proxy features and requires hardship features to be `safeguard_only`.
-  - **Shardul:** create `decisioning/nba.py` with `recommend(case_id, as_of) -> NBAResponse` (`api/schemas.py`); the API `/nba/{case_id}` and the agent desktop pick it up automatically.
-    - Optional plug points: `decisioning/plan.py: nightly_plan(team_id)`, `decisioning/review.py: supervisor_queue()`, `decisioning/replay.py: replay(entry)`.
-    - Decision log: `api.decision_log` → `data/decisions/decision_log.jsonl`. `ACTION_CATALOGUE` has a 0–5 pressure level for the monotone hardship test.
-    - His UI areas: the NBA card, Team lead, Supervisor, and Audit → fairness.
-- **3 Oct ~18:10 IST: L2 built** (details in `docs/handoff/layer2_insight.md`).
-  - Interface: `from insight import answer, recompile, AnswerCard`; `answer(question, role)` never raises.
-  - Routes: certified-metric templates (14 of 15 metrics), LLM NL→SQL with a sqlglot validator, BM25 policy RAG with gold-style citations, case look-up over transcripts, ops/incident questions, and a scope guard (rules → LLM router → heuristic fallback).
-  - **Offline dev score (no LLM): 17/21 overall, 5/8 held out.** All 12 dev gold SQL reproduce exactly on the catalog views.
-  - The LLM path is tested with a mock but has **never made a real call: it needs `ANTHROPIC_API_KEY` in `.env`**. A full run is estimated at $1–2.
-  - Benchmark: `uv run python eval/run_benchmark.py --questions <csv> --out submission/benchmark_answers.csv`, then `eval/score_dev.py`.
-  - Decisions: "Can we sue…" is refused as legal advice (no document covers it); FSA/postal breakdowns are refused as a proxy; the scored answer uses raw-parity semantics and the DQ-corrected figure goes in the caveat.
-- **3 Oct ~17:45 IST: L1 bronze + silver + DQ DONE** (full data). Details in `docs/handoff/layer1_silver.md`.
-  - Bronze: 31 tables, 68M rows, row counts match the README.
-  - Silver: `data/silver/<t>.parquet` with source column names, proper types and a `dq_flags` array per row. Read it via `ingest/views.py::register_silver_views(con, raw_parity=False)`.
-  - dbt: 64 models, PASS 168 / WARN 13 / ERROR 0.
-  - DQ report: `docs/data_quality_report.md` (45 issues, with record counts).
-  - Run everything: `uv run python -m ingest.pipeline` (~12 min). Run dbt from the repo root, because dbt-duckdb can't handle the apostrophe in the path.
-  - **The organisers' gold answers use RAW semantics** (they include duplicate contacts and miss one date format). The benchmark path therefore uses `raw_parity=True` views, and the DQ-corrected figure goes in the answer card's caveat.
-  - **In progress:** gold `c360_customer` / `case_360` / `contact_events` (dbt, building on silver + identity).
-- **3 Oct ~17:40 IST: L1 identity resolution DONE**, run on the full data in 7 min on the Mac. Details in `docs/handoff/layer1_identity.md`.
-  - 3.2M source records → **1,017,474 golden ids**. 63k of them span all 5 systems.
-  - Auto-link (p ≥ 0.95) precision **99.961%**, recall 99.739%, measured against in-data ground truth that matching never uses.
-  - Steward queue: 6,103 items.
-  - Outputs: `data/identity/{identity_crosswalk, account_crosswalk, golden_summary, steward_queue, ...}.parquet`
-  - Demo customer: `GC-00002938E115` (CRM `EUH-5504`), with keys in all 5 systems.
-  - Run: `uv run python -m identity.run`
-  - **Next:** gold `c360_customer` (needs silver) + survivorship.
-- **3 Oct 16:55 IST.** Work was stalled 14:30–16:50 by the Claude usage limit (four parallel agents used it up). Resumed with 3 agents (L1 silver, L1 identity, L2).
-  - Committed since: identity standardised party records + exact link rules (`6f7216b`); governance tests, `contracts/c360_customer.yaml` + contract validator (`1338065`).
-  - On disk but not committed yet: bronze Parquet (3 GB, done), dbt project in progress, L2 scope guard + validator.
-  - Glue still to do: `api/`, `app/`, Makefile, CI.
-  - Ada reachable again, but the Mac↔Ada link is slow (~120 KB/s up, ~70 KB/s down). Only use Ada for jobs whose inputs already live there (the raw data does) and whose outputs are small.
-- **3 Oct 13:50 IST: RESUMED.** The same four workstreams continue from the WIP commit. On Ada, the data is unzipped at `~/c360/maple_data/maple_collections_release` and the env check passed (job 4752). Ada is **unreachable off the campus network** (its DNS doesn't resolve), so work runs on the Mac for now: develop on samples, run full-data jobs one at a time. `ANTHROPIC_API_KEY` is not set yet, so Layer 2's LLM steps are pending.
-- **3 Oct 12:50 IST: PAUSED** (Arya went offline). All four agents were stopped mid-task. Their partial work is committed as WIP and has **not been run or tested yet**:
-  - `ingest/`: bronze loader + profiler written (`bronze.py`, `profile.py`, `common.py`, `keys.py`). Not run yet. dbt silver (`dbt/`) and DQ register (`dq/`) not started.
-  - `identity/`: config + nickname map only. Standardise, exact links, Splink, cluster and evaluate are not started.
-  - `insight/` + `eval/`: catalog (views over raw/silver with trap fixes), config, models (AnswerCard), formatting, governance helper, and `eval/scoring.py`. Scope guard, SQL generation, RAG, case look-up and `run_benchmark.py` are not started.
-  - `governance/`: tags (`column_tags.yaml` built from the dictionary), roles, views and checks are done and working. Still to do: governance tests, `contracts/c360_customer.yaml`, `api/`, `app/`, Makefile, CI.
-  - **To resume:** continue each workstream from its brief in PLAN.md §6. Each area should also write its `docs/handoff/<area>.md` (none exist yet).
-- **Ada HPC (IIIT, Arya's account) is set up for heavy full-data runs.** The Mac has 8 GB RAM, so use it for sample/dev work only.
-  - Code: `~/c360` on Ada, synced with `rsync -a --exclude .venv --exclude maple_data --exclude data --exclude .git ./ ada:~/c360/`
-  - Environment: the uv venv at `~/c360/.venv` (uv binary at `~/.local/bin/uv`), built on a compute node.
-  - Data: downloaded on Ada to `~/c360/maple_data/`. Slurm job **4752** (`c360-unzip`) unzips it and verifies the env; its log is `~/c360/ops/c360-unzip-4752.out`.
-  - Slurm: `-A research -p u22` (the `u22-cpu` partition rejects this account). Limits: 10 CPU, 32 GB RAM, 1 GPU.
-  - Run compute only via `sbatch`/`srun`, never on the login node.
-- **3 Oct 13:05 IST.** Four Arya-owned workstreams are running in parallel. Each keeps its own notes in `docs/handoff/`:
-  - `layer1_silver.md`: bronze → silver (dbt, Parquet) + DQ issue register → `docs/data_quality_report.md`
-  - `layer1_identity.md`: standardise → exact links → Splink → clusters → `identity_crosswalk` + steward queue + match eval
-  - `layer2_insight.md`: `insight.answer(question, role)` (scope guard, NL→SQL, doc RAG, case look-up) + `eval/run_benchmark.py`
-  - `glue.md`: `governance/column_tags.yaml`, roles + secure views, `contracts/c360_customer.yaml`, `api/` (FastAPI + Pydantic interfaces incl. `NBAResponse` stub for Shardul), `app/` Streamlit shell, Makefile, CI
+1. **Feature list:** write `features/feature_list.yaml` (`features:` list; each entry has `feature_name, entity, family, source: [table.column], decision_allowed: yes|safeguard_only|no, owner`).
+   - CI (`tests/test_governance.py`) blocks protected/proxy sources and requires hardship-derived features to be `safeguard_only`.
+2. **Structured features** come from **history tables only**, as-of the decision date: `account_monthly_snapshot` (quarter-end snapshots), `contact_history`/`contact_events`, `promises_to_pay`, `bureau_history`, `salary_credit_history`, `transactions`, `card_statements`, `loan_instalments`. Use silver Parquet.
+   - **Never use current-state case columns for training** (leakage).
+3. **Text features:** use `agent_notes` (760k) + `call_transcripts` (25k, JSON turns in `files/transcripts/`).
+   - Evaluate on `labels/agent_notes_labels_public_500.csv` and `labels/call_transcripts_labels_public_500.csv`.
+   - Layer 2 already has a rule-based transcript fact extractor that matches 400/500 public labels: `insight/case_lookup.py`. Reuse it.
+   - Write `data/features/text_insights.parquet` (`note_id, case_id, golden_customer_id, hardship_prob, evidence_quote, stated_reason, ptp_amount, ptp_date, dispute, complaint, cease_request, sentiment, extractor_version, note_ts`).
+4. **Serving:** offline store (Parquet) + online store (SQLite) with **one feature definition**, plus a parity test.
+5. **Hook back into gold:** join `text_insights` into the gold C360 hardship evidence (`dbt/models/gold/int_c360_activity.sql`; ask Arya or edit it carefully).
+6. Makefile target `features` runs `features/build.py` if present.
 
-  **Next**, after silver + identity land: build `gold.c360_customer`, `case_360` and `contact_events`, then repoint Layer 2 to silver/gold.
-- **3 Oct 12:50 IST.** Repo created (private: github.com/aryamirani/collections360). Dataset downloaded. Env set up (`uv`, Python 3.12). Starting the Arya-owned build: L1 silver + DQ, L1 identity, L2 insight + benchmark, and glue (governance, contract, app shell), run as parallel workstreams.
+## 6. Shardul: Layer 4 (Models and Decisioning) starting point
 
-## 6. Key facts about the data (read before writing SQL)
+Brief: `PLAN.md` §6 "Layer 4". The interface contract is in `docs/handoff/glue.md` §6.
 
-- **Five source systems, no shared customer key:**
-  - CRM `customers.crm_customer_id` (1.02M records for 1M people, so some people have 2 CRM records)
+1. **Recommendation function:** create `decisioning/nba.py` with `recommend(case_id, as_of) -> NBAResponse` (model in `api/schemas.py`). The API `/nba/{case_id}` and the Streamlit agent desktop pick it up automatically and stop showing the placeholder.
+2. **Optional plug points:** `decisioning/plan.py: nightly_plan(team_id)` (team-lead approval page), `decisioning/review.py: supervisor_queue()`, `decisioning/replay.py: replay(entry)`.
+   - The decision log is append-only: `api.decision_log` → `data/decisions/decision_log.jsonl`.
+   - `ACTION_CATALOGUE` (pressure level 0–5) supports the monotone hardship test.
+3. **Guardrail inputs** are in gold `c360_customer` (consents, `contact_restrictions`, permitted hours, language) and `case_360`. Capacity: `agent_shifts`, `channel_capacity`. Costs: `unit_cost_cad`. Baseline: `nba_recommendation_last`, `model_scores`. Randomised cells: `collections_cases.assignment_method/test_cell`.
+4. **Training features** come from Naman's offline store (agree on the entity/as-of keys with him). Labels: cure within 30 days of `case_open_date` (see PLAN.md primary metric).
+5. **Your UI areas:** the NBA card on the agent desktop, Team lead, Supervisor, and the Audit → fairness tab. Makefile targets: `train`, `nba`.
+
+## 7. Arya: remaining items
+
+- [ ] Put `ANTHROPIC_API_KEY` in `.env`, then run `make benchmark && make score-dev`. Iterate on prompts (generic rules only, no question ids).
+- [ ] Fill the steward-queue `llm_note` (needs the key).
+- [ ] 4 Oct 19:00: run `make benchmark QUESTIONS=<new file>` on the extra questions and commit `submission/benchmark_answers.csv` before 20:30.
+- [ ] Final README (how to run, design changes, AI tools used, who built what), final architecture diagram (`docs/architecture.*`), deck and video.
+
+## 8. Key facts about the data (read before writing SQL)
+
+- **Five source systems, no shared key:**
+  - CRM `customers.crm_customer_id` (1.02M records for 1M people)
   - Cards `card_accounts.src_customer_ref`
   - Lending `loan_accounts.src_customer_ref`
-  - Core banking 10-digit CIF in `deposit_accounts.src_customer_ref`, `external.bank_subject_ref` and `bureau_history.bank_subject_ref`
-  - Collections `collections_cases.coll_customer_ref` (a CRM ID), plus `crm_customer_id` on contact_history, promises_to_pay and agent_notes
-- **Read IDs as text.** The CIF has leading zeros. `NA` is a real outcome code, and notes contain literal `N/A`, so don't let CSV readers turn them into null.
-- **Benchmark traps** (from `labels/benchmark_dev_answers.csv` trap notes):
-  - From 26 Sep, `contact_history.channel` moved to `channel_v2`, so always use `coalesce(channel_v2, channel)`.
-  - `account_monthly_snapshot.month_end_date` comes in several formats (`%Y-%m-%d`, `%d/%m/%Y`, `%Y%m%d`).
-  - `dpd` is missing in ~8% of rows, and `dpd_bucket` is inconsistent with `dpd` in ~4%.
-  - Superseded document versions exist (e.g. SCR-MID-STD-EN v1.0 vs v2.0, FAQ vs POL-COLL-004 v4.2), and the current version wins.
-  - FSA is a planted proxy for protected grounds.
-- **Benchmark:** 35 questions in `data/benchmark_questions.csv` (dev and test splits). Gold answers and SQL for dev questions are in `labels/benchmark_dev_answers.csv`. The submission format is in `labels/benchmark_answers_template.csv` (`question_id,answer,sql_or_sources,refused`). Some questions must be refused.
-- **Text NLP labels:** `labels/agent_notes_labels_public_500.csv` and `labels/call_transcripts_labels_public_500.csv`.
+  - Core banking 10-digit CIF (`deposit_accounts.src_customer_ref`, `external.bank_subject_ref`, `bureau_history.bank_subject_ref`)
+  - Collections `collections_cases.coll_customer_ref` (= CRM id), plus `crm_customer_id` on contact_history, promises_to_pay and agent_notes
+- **Raw-data gotchas:**
+  - Read ids as text: 156,837 deposit CIFs lost their leading zeros (silver re-pads them).
+  - `NA` is a real outcome code, and notes contain literal `N/A`.
+- **Benchmark traps:**
+  - `contact_history.channel` moved to `channel_v2` from 26 Sep: use `coalesce(channel_v2, channel)` (silver's `channel` is already unified).
+  - `account_monthly_snapshot.month_end_date` comes in 4 formats (silver parses all of them).
+  - `dpd` is missing in ~8% of rows and the bucket is inconsistent with `dpd` in ~4% (silver adds `*_recomputed`).
+  - Superseded document versions exist; the current version wins.
+  - FSA is a planted proxy.
+- **Organiser gold answers use RAW semantics** (they include duplicate contacts and skip the MM/DD date rows). Layer 2's scored path uses raw-parity views, and the DQ-corrected figure goes in the caveat.
+- **Benchmark files:**
+  - `data/benchmark_questions.csv`: 35 questions, dev/test split.
+  - `labels/benchmark_dev_answers.csv`: gold answers + SQL for the dev questions.
+  - `labels/benchmark_answers_template.csv`: the submission format.
+
+## 9. Log (newest first)
+
+- **3 Oct ~20:00.** Made the repo self-contained: `make bootstrap` (raw from HuggingFace + prebuilt data from GitHub release `data-v1`, or a full rebuild). This doc was restructured for handover to Naman.
+- **3 Oct ~19:15.** Gold built (`c360_customer`, `case_360`, `contact_events`). Contract Q1–Q10 pass, pytest 169 passed. API and app serve from gold. Details in `docs/handoff/layer1_gold.md`.
+- **3 Oct ~18:30.** Glue done: governance tags/roles/views, `contracts/c360_customer.yaml`, FastAPI, Streamlit (6 pages), Makefile, CI (green, blocking). Details in `docs/handoff/glue.md`.
+- **3 Oct ~18:10.** Layer 2 built: `insight.answer(question, role)`. Offline dev score 17/21 (5/8 held out). All 12 dev gold SQL reproduce exactly. Details in `docs/handoff/layer2_insight.md`.
+- **3 Oct ~17:45.** Bronze + silver + DQ done: 31 tables, 68M rows, dbt PASS 168 / ERROR 0, 45 DQ issues with counts. Details in `docs/handoff/layer1_silver.md`.
+- **3 Oct ~17:40.** Identity resolution done: 3.2M records → 1,017,474 golden ids. Auto-link precision 99.961%, recall 99.739%. Demo customer `GC-00002938E115` (all 5 systems). Details in `docs/handoff/layer1_identity.md`.
+- **3 Oct 14:30–16:50.** Stalled by the Claude usage limit. Earlier (12:50–13:50) paused for a network drop.
+- **3 Oct 12:50.** Repo created, dataset downloaded, env set up; parallel L1/L2/glue workstreams started.
