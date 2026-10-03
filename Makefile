@@ -8,7 +8,7 @@ API_PORT  ?= 8000
 APP_PORT  ?= 8501
 
 .DEFAULT_GOAL := help
-.PHONY: help setup bootstrap data-raw data-pull data-push data-status rebuild insight-cache build bronze profile \
+.PHONY: help setup bootstrap data-raw data-pull data-push data-status rebuild insight-cache build bronze profile drift identity-steward \
         silver dq identity gold tags contract-check features train nba benchmark score-dev api app test \
         test-governance test-api lint
 
@@ -70,6 +70,12 @@ dq: ## DQ issue register -> data/dq/dq_issues.parquet + docs/data_quality_report
 
 identity: ## Identity resolution -> data/identity (crosswalk, golden_summary, steward_queue)
 	$(UV) python -m identity.run
+
+identity-steward: ## Apply steward decisions to identity (no Splink re-run) -> data/identity
+	$(UV) python -m identity.apply_steward
+
+drift: ## Drift + anomaly monitor -> data/dq/drift.parquet + docs/drift_report.md
+	$(UV) python -m dq.drift
 
 gold: ## Gold C360 -> data/gold/c360_customer.parquet (Layer 1, per contracts/c360_customer.yaml)
 	@if [ -f gold/build.py ]; then $(UV) python -m gold.build; \
