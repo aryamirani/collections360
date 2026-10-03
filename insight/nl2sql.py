@@ -61,6 +61,7 @@ RULES = f"""Business rules and data conventions (apply them; they encode known d
    2026-09-01..2026-09-28. "Last month" = August 2026. "In 2026" / "this year" = 2026-01-01..2026-09-28.
    "The 12 months to 28 September 2026" = 2025-09-29..2026-09-28. "Last 90 days" = 2026-07-01..2026-09-28.
    "Between 15 and 22 September" includes both days. "The N days before" a range = the N days immediately before it.
+   If the question states no period at all, apply NO date filter (all history up to the snapshot); never invent one.
 2. Timestamp columns (contact_ts_local, ptp_created_ts, ...): filter with ts >= TIMESTAMP 'start' AND
    ts < TIMESTAMP 'end + 1 day'. Date columns: BETWEEN DATE 'start' AND DATE 'end'. Use local time columns
    (contact_ts_local, contact_hour_local) for customer-time questions.
@@ -72,8 +73,9 @@ RULES = f"""Business rules and data conventions (apply them; they encode known d
    payment_taken_flag) by contact_ts_local -- not from case-level current-state columns (collections_cases.dispute_type
    etc. only describe each case's latest state). within_permitted_hours_flag / stat_holiday_flag are precomputed.
 4. Open cases = collections_cases.outcome IS NULL. Cases are grouped by their recorded current_bucket / queue /
-   primary_product (system of record); current_bucket disagrees with current_dpd in ~4% of cases, so mention
-   current_bucket_derived in assumptions when buckets matter. Province of a case or contact =
+   primary_product (system of record): group and filter by the recorded current_bucket, never by
+   current_bucket_derived unless the question explicitly asks to recompute buckets from DPD; current_bucket disagrees
+   with current_dpd in ~4% of cases, so mention that in assumptions when buckets matter. Province of a case or contact =
    collections_cases.province_code (province at case open) joined on case_id.
 5. DPD: dpd is NULL for ~8% of account rows -> exclude NULL dpd from DPD-based rates (dpd IS NOT NULL).
    dpd_bucket is inconsistent with dpd in ~4% -> define bucket membership and transitions from dpd ranges
@@ -113,7 +115,12 @@ RULES = f"""Business rules and data conventions (apply them; they encode known d
     fairness analysis, group by them but never list customers). Never use SELECT * on base tables. One SELECT statement only (CTEs allowed).
 14. Avoid the 1M-row customers table unless a customer-profile attribute is really needed (it has 1.02M CRM
     records for 1M people). Prefer case-level columns.
-15. Explain non-obvious interpretation choices in `assumptions` (one line each)."""
+15. Named values: when the question names specific values of a dimension (test cells, strategies, queues, products,
+    sites, provinces...), restrict to exactly those with a filter and return no rows for values it did not name
+    (e.g. "champion vs challenger_A and challenger_B" -> test_cell IN ('champion','challenger_A','challenger_B')).
+16. "Previously broken promises" on a promise = promises_to_pay.prior_broken_ptp_count (cap long tails with
+    least(prior_broken_ptp_count, 3)); ptp_sequence_in_case is the promise's position in the case, not a broken count.
+17. Explain non-obvious interpretation choices in `assumptions` (one line each)."""
 
 
 EXAMPLES = """Worked examples (style reference; not the questions you will get):

@@ -140,3 +140,14 @@ def test_mask_text():
 
     t = mask_text("May I speak with Zoe Ayers? Call me at 416-555-0199 or zoe@example.ca", ["Zoe", "Ayers"])
     assert "Zoe" not in t and "Ayers" not in t and "416" not in t and "example.ca" not in t
+
+
+def test_template_dimension_alias_is_normalised():
+    """An LLM plan may name a template dimension with the table alias (a.site): the template's own dimension
+    (coalesce(a.site, 'self_serve')) must still apply."""
+    from insight.metrics import compile_intent
+    from insight.models import Intent
+
+    sql = compile_intent(Intent(metric="broken_promise_rate", dimensions=["a.site"]))
+    assert "coalesce(a.site, 'self_serve') AS site" in sql
+    assert "c.queue AS queue" in compile_intent(Intent(metric="promise_kept_rate", dimensions=["c.queue"]))

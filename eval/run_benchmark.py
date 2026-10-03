@@ -82,15 +82,20 @@ def main() -> None:
     ap.add_argument("--source", choices=["raw", "silver", "auto", "csv"], help="data source for the views (default raw)")
     args = ap.parse_args()
     qs = read_questions(args.questions, args.split, args.ids)
-    print(f"{len(qs)} questions; LLM {'on' if config.has_api_key() else 'OFF (rules / templates only)'}; "
+    provider = config.llm_provider()
+    print(f"{len(qs)} questions; LLM {provider + ' ' + config.llm_model() if provider != 'none' else 'OFF (rules / templates only)'}; "
           f"source mode {config.SOURCE_MODE}", flush=True)
     t0 = time.time()
     results = run(qs, workers=args.workers, role=args.role)
     write_outputs(results, args.out)
     try:
-        from insight.llm import usage_summary
+        from insight.llm import spend_summary, usage_summary
 
         print("LLM usage:", usage_summary())
+        if provider == "deepinfra":
+            sp = spend_summary()
+            print(f"LLM spend (cumulative, data/llm_spend.json): ${sp['total_usd']:.4f} of the ${sp['cap_usd']:.2f} cap; "
+                  f"{sp['calls']} paid calls, {sp['cache_hits']} cache hits")
     except Exception:
         pass
     print(f"wrote {args.out} ({len(results)} rows) in {time.time() - t0:.0f}s")

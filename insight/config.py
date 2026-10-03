@@ -58,11 +58,38 @@ EFFORT_DOCS = os.environ.get("INSIGHT_EFFORT_DOCS", "low")
 USE_FALLBACKS = os.environ.get("INSIGHT_LLM_FALLBACKS", "1") not in ("0", "false", "no")
 LLM_LOG = DATA / "logs" / "insight_llm.jsonl"
 
+# DeepInfra (OpenAI-compatible) provider, used when ANTHROPIC_API_KEY is absent and DEEPINFRA_API_KEY is set.
+# Pricing and the cumulative-spend cap live in insight/llm.py; the key is read from the environment only.
+DEEPINFRA_URL = os.environ.get("DEEPINFRA_URL", "https://api.deepinfra.com/v1/openai/chat/completions")
+DEEPINFRA_MODEL_DEFAULT = "deepseek-ai/DeepSeek-V4-Flash"
+LLM_CACHE_DIR = DATA / "cache" / "llm"        # data/cache/llm/<sha256(model+messages)>.json
+LLM_SPEND_FILE = DATA / "llm_spend.json"      # cumulative spend ledger (hard cap LLM_BUDGET_USD)
+
 # Result shaping
 MAX_RESULT_ROWS = int(os.environ.get("INSIGHT_MAX_RESULT_ROWS", "200"))
 DEFAULT_LIMIT = 1000
 K_ANON = int(os.environ.get("INSIGHT_K_ANON", "5"))  # small-group suppression for non-agent roles
 
 
+def llm_provider() -> str:
+    """'anthropic' (ANTHROPIC_API_KEY) first, else 'deepinfra' (DEEPINFRA_API_KEY), else 'none' (offline path).
+    INSIGHT_OFFLINE=1 forces 'none' (rules / templates only)."""
+    if os.environ.get("INSIGHT_OFFLINE", "") not in ("", "0", "false", "no"):
+        return "none"
+    if os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"):
+        return "anthropic"
+    if os.environ.get("DEEPINFRA_API_KEY"):
+        return "deepinfra"
+    return "none"
+
+
 def has_api_key() -> bool:
-    return bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"))
+    """True when an LLM provider is configured (the name is historical: it covers DeepInfra too)."""
+    return llm_provider() != "none"
+
+
+def llm_model() -> str:
+    """Model id of the active provider (INSIGHT_LLM_MODEL overrides the DeepInfra default)."""
+    if llm_provider() == "deepinfra":
+        return os.environ.get("INSIGHT_LLM_MODEL") or DEEPINFRA_MODEL_DEFAULT
+    return MODEL_MAIN

@@ -227,6 +227,9 @@ def _dim_expr(dim: str, spec: MetricSpec, used: set[str]) -> tuple[str, str]:
     if m:
         d, alias = m.group(1).strip(), m.group(2)
     key = d.lower().replace(" ", "_")
+    m2 = re.fullmatch(r"(?:[a-z_]\w*)\.([a-z_]\w*)", key)  # a.site / c.queue: the template alias is implied
+    if key not in spec.dims and m2 and m2.group(1) in spec.dims:
+        key = m2.group(1)
     if key in spec.dims:
         e, j = spec.dims[key]
         if j:

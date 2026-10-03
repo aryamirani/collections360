@@ -1,9 +1,11 @@
 # Layer 2: Insight and NLP (handoff)
 
-Owner: Arya. Status: **built and tested; LLM runs pending an `ANTHROPIC_API_KEY` in `.env`.**
+Owner: Arya. Status: **built and tested; LLM path verified on dev through DeepInfra (20/21); Anthropic path still unrun (no key).**
 Everything deterministic works today (catalog, scope guard, validator, certified templates, doc
-retrieval, case summaries, benchmark runner, scorer). Without a key the system answers with rules
-and templates (dev 17/21 by our proxy scorer); with a key it uses `claude-sonnet-5-5`.
+retrieval, case summaries, benchmark runner, scorer). With no LLM key the system answers with rules
+and templates (dev 17/21 by our proxy scorer). Provider order: `ANTHROPIC_API_KEY` (claude-sonnet-5-5), else
+`DEEPINFRA_API_KEY` (DeepSeek-V4-Flash), else offline (section 6d). **A plain `run_benchmark.py` now uses the LLM whenever
+`.env` has a key; set `INSIGHT_OFFLINE=1` to reproduce the offline answers.**
 
 ## 1. Interface (for `api/` and `app/`)
 
@@ -47,7 +49,7 @@ new = recompile(card_with_edited_intent)   # chip edit -> certified template, no
 
 ```bash
 uv run python -m insight.catalog --build-cache          # once: typed Parquet cache of raw CSVs (~2 min, data/cache/insight)
-uv run pytest -q tests/test_insight_*.py                # 214 tests (108 in test_insight_roles), no API key needed
+uv run pytest -q tests/test_insight_*.py                # 235 tests (108 roles, 20 LLM provider), no key needed (real requests are blocked under pytest)
 uv run python eval/run_benchmark.py --questions maple_data/maple_collections_release/data/benchmark_questions.csv \
     --out submission/benchmark_answers.csv               # + <out>.cards.jsonl with full answer cards
 uv run python eval/score_dev.py --answers submission/benchmark_answers.csv
@@ -57,7 +59,7 @@ Final submission (4 Oct, after the 19:00 extra questions): put the extra questio
 format, run `run_benchmark.py --questions <file> --out submission/benchmark_answers.csv`, check the row
 count, commit. Never edit answers by hand.
 
-Env: `ANTHROPIC_API_KEY` (from `.env`), `INSIGHT_SOURCE` (`raw` default | `auto`/`silver` | `csv`),
+Env: `ANTHROPIC_API_KEY` or `DEEPINFRA_API_KEY` (from `.env`; see 6d), `INSIGHT_OFFLINE`, `INSIGHT_SOURCE` (`raw` default | `auto`/`silver` | `csv`),
 `INSIGHT_MODEL_MAIN`/`INSIGHT_MODEL_ROUTER` (default `claude-sonnet-5-5`), `INSIGHT_EFFORT_SQL` (medium),
 `INSIGHT_PREFER_TEMPLATE` (1), `INSIGHT_LLM_FALLBACKS` (1).
 
@@ -98,7 +100,17 @@ All 12 dev gold SQL statements reproduce their gold answers exactly on our views
 Own unseen set (`eval/unseen_questions.csv`, 30 questions, `uv run python eval/smoke_unseen.py`):
 offline route accuracy 30/30 routes correct; 23/30 answered (the 7 others need LLM SQL).
 
-**With LLM: pending the key.** Expected cost per full 35-question run ~$1-2 (27k-token cached system prompt).
+**With LLM (DeepInfra deepseek-ai/DeepSeek-V4-Flash, 4 Oct): 20/21 (95%); held-out 7/8; tuning 13/13; strict counts 20/21.**
+Docs 4/4 (the extractive fallback misses BQ-005 and BQ-019, the LLM gets them), tables 10/11, cases 2/2, refusals 3/3.
+The one failure is BQ-006: numbers match the gold exactly (875 / 566) but the period labels are `15-22 Sep 2026` / `7-14 Sep 2026`
+against the gold's `15-22 Sep` / `7-14 Sep`; our proxy scorer matches key rows textually, a human or LLM judge would pass it.
+First dev run (before any prompt change) was 16/21: BQ-003 (invented a 12-month period and used `ptp_sequence_in_case`), BQ-007
+(`a.site` instead of the template's `self_serve` label), BQ-028 (no filter on the named test cells), BQ-035 (used
+`current_bucket_derived`), BQ-006 (label). Fixes were generic: `_dim_expr` strips a template alias (`a.site` -> `site`) and four
+lines in `nl2sql.RULES` (no period stated = no date filter; filter to the values the question names; `prior_broken_ptp_count`; group
+by the recorded `current_bucket`). Confirmed with one full dev re-run on the final prompt (about $0.01). The 14 test-split
+questions and the 30 unseen questions were NOT run with the LLM (spend); run them once before 19:00 IST to look for surprises.
+Spend so far: $0.039 of the $2.50 cap (51 paid calls).
 
 ## 6. Decisions worth knowing (judgement calls)
 
@@ -162,6 +174,44 @@ metric_sql 0.02 / 0.93 s, case_lookup 0.03 / 0.05 s, policy_doc 0.00 / 0.00 s, o
 (target met; 27 of the 153 answers are LLM-only metric questions that offline mode cannot answer, so these numbers exclude
 LLM latency). LLM numbers: see the provider section.
 
+## 6d. LLM provider, model, budget (DeepInfra) and how to switch
+
+`insight/llm.py::structured_call()` picks the provider per call (`insight.config.llm_provider()`):
+
+| order | provider | when | model |
+|---|---|---|---|
+| 1 | Anthropic | `ANTHROPIC_API_KEY` set | `INSIGHT_MODEL_MAIN` (default `claude-sonnet-5-5`) |
+| 2 | DeepInfra (OpenAI-compatible, `https://api.deepinfra.com/v1/openai/chat/completions`, httpx) | `DEEPINFRA_API_KEY` set | `INSIGHT_LLM_MODEL`, default `deepseek-ai/DeepSeek-V4-Flash` ($0.09/M in, $0.018/M cache read, $0.18/M out); fallback model `Qwen/Qwen3-235B-A22B-Instruct-2507` ($0.09 / $0.55) |
+| 3 | none | no key, or `INSIGHT_OFFLINE=1` | rules + certified templates |
+
+Switch: set the key you want in `.env` (Anthropic wins if both are set); `INSIGHT_LLM_MODEL=Qwen/Qwen3-235B-A22B-Instruct-2507`
+for the fallback model; `INSIGHT_OFFLINE=1` forces the offline path; add the key name to `.env.example` if you copy this setup
+(`DEEPINFRA_API_KEY=`). The key is only read from the environment and never logged, cached or committed.
+
+DeepInfra details: the system prompt is the first message and is identical for every question of the same kind (provider-side prefix
+caching applies; the per-model JSON-schema instruction is appended to the system message, the question goes in the user message);
+`response_format={"type": "json_object"}`, temperature 0; the reply goes through `extract_json` (fences, `<think>` blocks, prose) and
+Pydantic validation (missing optional fields become null / []); a parse or HTTP failure raises `LLMError` and every caller degrades
+(router -> heuristic router, SQL planner -> offline certified-metric parser, doc answer -> extractive, case facts -> rules).
+
+Cost controls (both mandatory, `tests/test_insight_llm.py`):
+* **Disk cache**: `data/cache/llm/<sha256(model + messages + format)>.json`; identical prompts are never paid twice (the reply text is
+  cached and re-parsed on read, so parser fixes are free). Changing `RULES`, the schema text or the system prompt changes the key
+  for every planner call, so a prompt edit means paying for the planner calls again (about $0.003 each).
+* **Spend ledger**: `data/llm_spend.json`, cost = response `usage` x price (the larger of that and DeepInfra's `estimated_cost`;
+  unknown models are priced at $1 / $3 per M). Hard cap `LLM_BUDGET_USD` (default **2.50**, cumulative across sessions): a call
+  that could take the total past the cap raises `BudgetExceeded` before any request, and the pipeline answers offline with a
+  caveat. `run_benchmark.py` prints the cumulative spend. Delete `data/llm_spend.json` only to reset the ledger for a new account.
+* Under pytest real requests are refused (a mock transport must be injected), so the test suite can never spend money.
+
+Observed (4 Oct): a full 21-question dev run costs about $0.02 (30k-token planner prompt, ~65% served from the provider's prefix
+cache). **Latency is the problem**: DeepInfra V4-Flash took about 17 s for the router call (p50, ~50 output tokens), 31 s for the SQL
+planner (p50, max 49 s), 24 s for doc answers; dev questions with 3 in parallel: metric_sql p50 53 s / p95 67 s, policy_doc p50 43 s,
+case_lookup 24 s, refusals 0 s, all 21: p50 43 s / p95 61 s. **The p95 <= 8 s target is missed with the LLM** (it is met offline).
+Levers, in order: a faster model (`INSIGHT_LLM_MODEL=Qwen/Qwen3-235B-A22B-Instruct-2507`, untested), skip the LLM router
+(the heuristic router had 30/30 routes right on the unseen set; saves one ~17 s call per question), keep the disk cache warm for
+demo questions (a cached answer returns in about 1 s). Offline numbers are in 6c.
+
 ## 7. How to extend
 
 * **Metric**: add a `MetricSpec` in `insight/metrics.py::_specs` (base table, value SQL, default filters, time column, dims); the prompt's metric catalog picks it up; add a pattern to `offline_intent.METRIC_PATTERNS`; add a test.
@@ -171,7 +221,7 @@ LLM latency). LLM numbers: see the provider section.
 
 ## 8. Known failure modes / next steps
 
-1. Run the dev benchmark with the key; compare template vs LLM SQL on disagreement (`card.caveats` notes when the template replaced the LLM SQL); tune `RULES` only with generic wording; re-score held-out separately.
+1. Run the 14 test-split and the 30 unseen questions with the LLM once (about $0.05) and read the answers; compare template vs LLM SQL on disagreement (`card.caveats` notes when the template replaced the LLM SQL); tune `RULES` only with generic wording; re-score held-out separately.
 2. Evaluate the LLM call-facts extractor on a sample of `labels/call_transcripts_labels_public_500.csv` (rules alone: 400/500 exact summaries).
 3. Write ~30 unseen questions (PLAN §6 L2.8) and check latency (target p95 ≤ 8 s; the SQL route makes 2 LLM calls: router + planner).
 4. Roles are enforced (section 6b). Not done: team-scoped / queue-scoped SQL views for team leads and agents (their SQL is

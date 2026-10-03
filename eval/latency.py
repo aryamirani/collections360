@@ -62,8 +62,11 @@ def main() -> None:
 
     qs = load_questions(args.unseen)
     llm_on = config.has_api_key()
-    print(f"{len(qs)} questions x {args.repeat}; role {args.role}; LLM {'on' if llm_on else 'OFF (rules / templates)'}",
-          flush=True)
+    llm_name = f"{config.llm_provider()} {config.llm_model()}" if llm_on else "OFF (rules / templates)"
+    print(f"{len(qs)} questions x {args.repeat}; role {args.role}; LLM {llm_name}", flush=True)
+    if llm_on:
+        print("note: answers already in the disk cache (data/cache/llm) are free and fast; a first run on a new "
+              "prompt set measures real provider latency and spends money", flush=True)
     rows = []
     cold = {}
     for route, text in WARMUP:
@@ -98,15 +101,18 @@ def main() -> None:
     print(f"\ntarget p95 <= {TARGET_P95_S:.0f}s: {'MET' if p95 <= TARGET_P95_S else 'MISSED'}; "
           f"{len(errs)} answers with error (offline mode cannot answer LLM-only metric questions)")
     try:
-        from insight.llm import usage_summary
+        from insight.llm import spend_summary, usage_summary
 
         if llm_on:
             print("LLM usage:", usage_summary())
+            if config.llm_provider() == "deepinfra":
+                sp = spend_summary()
+                print(f"LLM spend (cumulative): ${sp['total_usd']:.4f} of the ${sp['cap_usd']:.2f} cap")
     except Exception:
         pass
     if args.json:
         Path(args.json).parent.mkdir(parents=True, exist_ok=True)
-        Path(args.json).write_text(json.dumps({"llm": llm_on, "role": args.role, "cold_s": cold, "rows": rows}, indent=1))
+        Path(args.json).write_text(json.dumps({"llm": llm_name, "role": args.role, "cold_s": cold, "rows": rows}, indent=1))
 
 
 if __name__ == "__main__":

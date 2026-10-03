@@ -17,6 +17,7 @@ from insight import config
 from insight import roles as R
 from insight.catalog import get_catalog
 from insight.formatting import jsonable, rows_to_csv
+from insight.llm import LLMError
 from insight.models import AnswerCard, Source
 from insight.scope_guard import CASE_ID, REFUSAL_LABELS, GuardDecision, guard
 
@@ -75,16 +76,25 @@ def _refusal_card(question: str, role: str, d, t0: float, access: R.Access | Non
 def _metric(question: str, role: str, card: AnswerCard) -> AnswerCard:
     from insight.nl2sql import answer_sql
 
-    if not config.has_api_key():
-        from insight.offline_intent import offline_answer_sql
+    from insight.offline_intent import offline_answer_sql
 
+    degraded = None
+    if not config.has_api_key():
         res = offline_answer_sql(question)
         if res is None:
-            card.error = "LLM unavailable (ANTHROPIC_API_KEY not set) and no certified-metric template matched."
+            card.error = "LLM unavailable (no ANTHROPIC_API_KEY / DEEPINFRA_API_KEY) and no certified-metric template matched."
             card.answer_text = "Could not answer: the NL-to-SQL model is not configured."
             return card
     else:
-        res = answer_sql(question, role)
+        try:
+            res = answer_sql(question, role)
+        except (LLMError, RuntimeError) as e:  # budget cap, provider error, unparsable output, no valid SQL
+            degraded = f"{type(e).__name__}: {str(e)[:160]}"
+            res = offline_answer_sql(question)
+            if res is None:
+                card.error = f"LLM path failed ({degraded}) and no certified-metric template matched."
+                card.answer_text = "Could not answer: the NL-to-SQL model failed and no certified template applies."
+                return card
     card.intent = res.intent
     card.sql = res.sql
     card.columns = res.columns
@@ -101,6 +111,8 @@ def _metric(question: str, role: str, card: AnswerCard) -> AnswerCard:
     card.sources = [Source(kind="table", ref=t) for t in res.tables] + [Source(kind="sql", ref="SQL")]
     card.followups = res.followups[:3]
     caveats = list(res.assumptions)
+    if degraded:
+        caveats.append(f"LLM unavailable for this question ({degraded}); answered by the certified-metric parser.")
     if res.note:
         caveats.append(res.note)
     for rx, text in CAVEAT_RULES:
