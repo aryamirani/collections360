@@ -64,7 +64,23 @@ def dictionary_sensitivity() -> dict[str, dict[str, str]]:
     return out
 
 
+# Agent attributes and operational fields the glue tags mark as decision proxies but that
+# Q&A analytics may read (e.g. "do agents certified for vulnerable customers cure more?").
+QA_ALLOWED = {
+    "certified_for_vulnerable_flag", "vulnerable_customer_certified", "assignment_reason", "escalation_reason",
+    "employment_status", "income_source", "cpp_oas_deposit_flag", "provincial_benefit_flag",
+    "third_party_relationship", "language_used", "interpreter_used_flag", "code_switch_flag",
+    "asr_confidence_avg", "wer_estimate", "diarization_confidence", "agent_voice_id", "speaking_rate_wpm_agent",
+    "background_noise_type", "snr_db", "packet_loss_pct", "clipping_pct", "dead_air_sec", "hold_music_sec",
+    "benefit_type", "majority_language", "hardship_reason",
+}
+# proxy grounds that make a column unreadable for Q&A (customer-level protected grounds)
+QA_BLOCKED_PROXY_GROUNDS = {"gender", "age", "citizenship", "geography_income", "household", "newcomer",
+                            "accessibility", "vulnerability", "marital_status", "accent"}
+
+
 def _yaml_tags() -> dict[str, set[str]]:
+    """Direct PII / protected / proxy columns from the glue workstream's governance/column_tags.yaml."""
     p = config.REPO / "governance" / "column_tags.yaml"
     out: dict[str, set[str]] = {"pii": set(), "protected": set()}
     if not p.exists():
@@ -75,26 +91,17 @@ def _yaml_tags() -> dict[str, set[str]]:
         doc = yaml.safe_load(p.read_text()) or {}
     except Exception:
         return out
-
-    def walk(node, table=None):
-        if isinstance(node, dict):
-            for k, v in node.items():
-                if isinstance(v, str):
-                    tag = v.lower()
-                    if "pii" in tag and "quasi" not in tag:
-                        out["pii"].add(str(k))
-                    elif "protected" in tag or "proxy" in tag:
-                        out["protected"].add(str(k))
-                elif isinstance(v, list) and str(k).lower() in ("direct_pii", "pii", "protected", "protected_attribute", "proxies", "proxy"):
-                    bucket = "pii" if "pii" in str(k).lower() else "protected"
-                    out[bucket].update(str(x) for x in v if isinstance(x, str))
-                else:
-                    walk(v, k)
-        elif isinstance(node, list):
-            for x in node:
-                walk(x, table)
-
-    walk(doc)
+    for _table, cols in (doc.get("columns") or {}).items():
+        for col, e in (cols or {}).items():
+            if not isinstance(e, dict) or "." in str(col):
+                continue
+            tag = e.get("tag")
+            if tag == "Direct PII":
+                out["pii"].add(str(col))
+            elif tag == "Protected attribute":
+                out["protected"].add(str(col))
+            elif e.get("proxy") and e.get("ground") in QA_BLOCKED_PROXY_GROUNDS:
+                out["protected"].add(str(col))
     return out
 
 
@@ -117,6 +124,8 @@ def blocked_columns() -> dict[str, str]:
         out.setdefault(c, "direct PII (governance tag)")
     for c in tags["protected"]:
         out.setdefault(c, "protected attribute (governance tag)")
+    for c in QA_ALLOWED:
+        out.pop(c, None)
     # transcript turn fields are nested JSON, not SQL columns
     out.pop("turn.text", None)
     return out
