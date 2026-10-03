@@ -183,8 +183,8 @@ with tab_fair:
         if b.get("available"):
             c[2].metric("Response rate per contact", f"{b['collections360']['response_rate_dr']:.1%}",
                         f"{b['lift']['response_rate_pts'] * 100:+.1f} pts vs incumbent")
-            c[3].metric("Net recovery per contact", f"${b['collections360']['recovery_per_contact_cad_dr']:.2f}",
-                        f"{b['lift']['net_per_contact_cad']:+.2f} CAD vs incumbent")
+            c[3].metric("Recovery per contact", f"${b['collections360']['recovery_per_contact_cad_dr']:.2f}",
+                        f"{b['lift']['net_per_contact_cad']:+.2f} CAD net vs incumbent")
     else:
         common.empty_state("Backtest not run", "Run `make backtest` (after `make nba`).")
 
@@ -194,7 +194,10 @@ with tab_fair:
 
         try:
             ids = services.worklist("supervisor", {}, limit=10)["case_id"].tolist()
-            st.json(replay_sample(ids), expanded=False)
+            res = replay_sample(ids)
+            (st.success if res["matched"] == res["cases"] else st.warning)(
+                f"Replay matched {res['matched']} of {res['cases']} recommendations field by field.")
+            st.json(res, expanded=False)
         except Exception as err:  # noqa: BLE001  demo button: show the error, never crash the page
             st.error(str(err))
     st.markdown("- Protected attributes are read only here, in aggregate, by model risk (`governance/roles.yaml`).\n"
