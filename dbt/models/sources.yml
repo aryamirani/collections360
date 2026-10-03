@@ -1,0 +1,38 @@
+version: 2
+sources:
+- name: bronze
+  description: Bronze Parquet landed by ingest/bronze.py (all CSV columns VARCHAR).
+  meta:
+    external_location: read_parquet('{{ var("bronze_root") }}/{name}/**/*.parquet', hive_partitioning=true, union_by_name=true)
+  tables:
+  - name: customers
+  - name: card_accounts
+  - name: loan_accounts
+  - name: deposit_accounts
+  - name: collections_cases
+  - name: contact_history
+  - name: promises_to_pay
+  - name: agent_notes
+  - name: call_transcripts
+  - name: voice_samples
+  - name: external
+  - name: loan_instalments
+  - name: transactions
+  - name: card_statements
+  - name: account_monthly_snapshot
+  - name: bureau_history
+  - name: salary_credit_history
+  - name: model_scores
+  - name: offers
+  - name: metric_definitions
+  - name: benchmark_questions
+  - name: reference_documents
+  - name: hardship_programs
+  - name: qa_checklist
+  - name: agents
+  - name: case_assignment_history
+  - name: agent_shifts
+  - name: channel_capacity
+  - name: ops_events
+  - name: geo_reference
+  - name: code_lookups

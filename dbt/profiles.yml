@@ -1,0 +1,16 @@
+# dbt-duckdb profile. dbt owns data/warehouse.duckdb: don't open it from another process while dbt runs.
+# Paths are relative to the repo root, which is where dbt must be invoked from
+# (the repo path contains an apostrophe, and dbt-duckdb does not escape quotes in file paths).
+# DuckDB spills to data/warehouse.duckdb.tmp (temp_directory cannot be re-set per cursor, so it is not configured).
+c360:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('C360_WAREHOUSE', 'data/warehouse.duckdb') }}"
+      threads: 1
+      external_root: data/silver
+      settings:
+        memory_limit: "{{ env_var('L1_DUCKDB_MEMORY', '2.5GB') }}"
+        threads: "{{ env_var('L1_DUCKDB_THREADS', '3') }}"
+        preserve_insertion_order: false

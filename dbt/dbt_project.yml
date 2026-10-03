@@ -1,0 +1,34 @@
+name: c360
+version: "1.0.0"
+config-version: 2
+profile: c360
+
+# Run from the repo root:  uv run dbt build --project-dir dbt --profiles-dir dbt
+# All file paths below are relative to the repo root (the dbt invocation directory).
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+vars:
+  bronze_root: data/bronze
+  silver_root: data/silver
+  quarantine_root: data/quarantine
+  snapshot_date: "2026-09-28"     # business "today"; never the wall clock
+  sample_rows: 0                  # >0: limit every bronze source (development runs only)
+
+models:
+  c360:
+    staging:
+      +materialized: view
+    silver:
+      +materialized: external
+      +options: {compression: zstd}
+    quarantine:
+      +materialized: external
+      +options: {compression: zstd}
+
+tests:
+  c360:
+    +severity: warn

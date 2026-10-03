@@ -1,0 +1,572 @@
+version: 2
+models:
+- name: customers
+  description: Customer profile, segment, consent and contact details as held in CRM.
+  columns:
+  - name: crm_customer_id
+    data_tests:
+    - unique
+    - not_null
+- name: card_accounts
+  description: 'Credit card accounts: limits, balances, utilisation, DPD, status.'
+  columns:
+  - name: card_account_id
+    data_tests:
+    - not_null
+  - name: snapshot_date
+    data_tests:
+    - not_null
+  - name: dpd_bucket_recomputed
+    data_tests:
+    - accepted_values:
+        arguments:
+          values: &id001
+          - current
+          - 1-30
+          - 31-60
+          - 61-90
+          - 91-120
+          - 121-150
+          - 151-180
+          - 180+
+  data_tests:
+  - unique_combination:
+      arguments:
+        columns:
+        - card_account_id
+        - snapshot_date
+  - expression_true:
+      name: card_accounts__bucket_matches_dpd
+      arguments:
+        expression: not bucket_mismatch_flag
+  - expression_true:
+      name: card_accounts__dpd_present
+      arguments:
+        expression: dpd is not null
+- name: loan_accounts
+  description: 'Personal loans, auto loans, mortgages and lines of credit: balances, schedule, DPD.'
+  columns:
+  - name: loan_id
+    data_tests:
+    - not_null
+  - name: snapshot_date
+    data_tests:
+    - not_null
+  - name: dpd_bucket_recomputed
+    data_tests:
+    - accepted_values:
+        arguments:
+          values: *id001
+  data_tests:
+  - unique_combination:
+      arguments:
+        columns:
+        - loan_id
+        - snapshot_date
+  - expression_true:
+      name: loan_accounts__bucket_matches_dpd
+      arguments:
+        expression: not bucket_mismatch_flag
+  - expression_true:
+      name: loan_accounts__dpd_present
+      arguments:
+        expression: dpd is not null
+- name: deposit_accounts
+  description: Chequing, savings, TFSA and USD accounts, plus overdraft facility and salary indicators.
+  columns:
+  - name: deposit_account_id
+    data_tests:
+    - not_null
+  - name: snapshot_date
+    data_tests:
+    - not_null
+  data_tests:
+  - unique_combination:
+      arguments:
+        columns:
+        - deposit_account_id
+        - snapshot_date
+- name: collections_cases
+  description: 'Collections cases: bucket, queue, treatment, current promise to pay, outcome.'
+  columns:
+  - name: case_id
+    data_tests:
+    - unique
+    - not_null
+  - name: current_bucket
+    data_tests:
+    - accepted_values:
+        arguments:
+          values: *id001
+  - name: current_bucket_recomputed
+    data_tests:
+    - accepted_values:
+        arguments:
+          values: *id001
+  - name: case_status
+    data_tests:
+    - accepted_values:
+        arguments:
+          values:
+          - open
+          - cured
+          - closed_paid
+          - settled
+          - charged_off
+          - insolvency_hold
+          - legal
+          - placed_agency
+  - name: coll_customer_ref
+    data_tests:
+    - relationships:
+        arguments:
+          to: ref('customers')
+          field: crm_customer_id
+  - name: assigned_agent_id
+    data_tests:
+    - relationships:
+        arguments:
+          to: ref('agents')
+          field: agent_id
+  - name: current_ptp_id
+    data_tests:
+    - relationships:
+        arguments:
+          to: ref('promises_to_pay')
+          field: ptp_id
+  data_tests:
+  - expression_true:
+      name: collections_cases__bucket_matches_dpd
+      arguments:
+        expression: not bucket_mismatch_flag
+  - expression_true:
+      name: collections_cases__current_dpd_non_negative
+      arguments:
+        expression: current_dpd >= 0
+- name: contact_history
+  description: 'Every contact attempt: channel, time, outcome, link to note and transcript.'
+  columns:
+  - name: contact_id
+    data_tests:
+    - unique
+    - not_null
+  - name: channel
+    data_tests:
+    - accepted_values:
+        arguments:
+          values:
+          - call
+          - sms
+          - email
+          - letter
+          - push
+          - ivr
+          - chat
+          - system
+  - name: direction
+    data_tests:
+    - accepted_values:
+        arguments:
+          values:
+          - inbound
+          - outbound
+          - internal
+  - name: case_id
+    data_tests:
+    - relationships:
+        arguments:
+          to: ref('collections_cases')
+          field: case_id
+  - name: crm_customer_id
+    data_tests:
+    - relationships:
+        arguments:
+          to: ref('customers')
+          field: crm_customer_id
+  - name: agent_id
+    data_tests:
+    - relationships:
+        arguments:
+          to: ref('agents')
+          field: agent_id
+  data_tests:
+  - expression_true:
+      name: contact_history__contact_ts_utc_present
+      arguments:
+        expression: contact_ts_utc is not null
+- name: promises_to_pay
+  description: 'Promises to pay made on cases: amount, due date, status.'
+  columns:
+  - name: ptp_id
+    data_tests:
+    - unique
+    - not_null
+  - name: ptp_status
+    data_tests:
+    - accepted_values:
+        arguments:
+          values:
+          - open
+          - kept
+          - partially_kept
+          - broken
+          - cancelled
+  - name: case_id
+    data_tests:
+    - relationships:
+        arguments:
+          to: ref('collections_cases')
+          field: case_id
+  - name: crm_customer_id
+    data_tests:
+    - relationships:
+        arguments:
+          to: ref('customers')
+          field: crm_customer_id
+  - name: contact_id
+    data_tests:
+    - relationships:
+        arguments:
+          to: ref('contact_history')
+          field: contact_id
+  data_tests:
+  - expression_true:
+      name: promises_to_pay__ptp_amount_positive
+      arguments:
+        expression: ptp_amount > 0
+- name: agent_notes
+  description: Free-text notes written by agents after contacts.
+  columns:
+  - name: note_id
+    data_tests:
+    - unique
+    - not_null
+  - name: case_id
+    data_tests:
+    - relationships:
+        arguments:
+          to: ref('collections_cases')
+          field: case_id
+  - name: contact_id
+    data_tests:
+    - relationships:
+        arguments:
+          to: ref('contact_history')
+          field: contact_id
+- name: call_transcripts
+  description: Synthetic call transcripts with turn-level text.
+  columns:
+  - name: transcript_id
+    data_tests:
+    - unique
+    - not_null
+  - name: contact_id
+    data_tests:
+    - relationships:
+        arguments:
+          to: ref('contact_history')
+          field: contact_id
+- name: voice_samples
+  description: Synthetic call recordings (optional) with audio metadata.
+  columns:
+  - name: voice_sample_id
+    data_tests:
+    - unique
+    - not_null
+- name: external
+  description: 'Synthetic bureau-style pulls: score, trades, inquiries, reported identity details.'
+  columns:
+  - name: bureau_request_id
+    data_tests:
+    - unique
+    - not_null
+  data_tests:
+  - expression_true:
+      name: external__risk_score_in_range
+      arguments:
+        expression: risk_score between 300 and 900
+- name: loan_instalments
+  description: Scheduled and paid instalments per loan.
+  columns:
+  - name: loan_id
+    data_tests:
+    - not_null
+  - name: instalment_no
+    data_tests:
+    - not_null
+  data_tests:
+  - unique_combination:
+      arguments:
+        columns:
+        - loan_id
+        - instalment_no
+- name: transactions
+  description: Individual deposit transactions, last 13 months only, for a customer sample.
+  columns:
+  - name: txn_id
+    data_tests:
+    - unique
+    - not_null
+- name: card_statements
+  description: Card statement detail for the last 24 cycles.
+  columns:
+  - name: card_account_id
+    data_tests:
+    - not_null
+  - name: statement_date
+    data_tests:
+    - not_null
+  data_tests:
+  - unique_combination:
+      arguments:
+        columns:
+        - card_account_id
+        - statement_date
+- name: account_monthly_snapshot
+  description: Month-end history of every account across all products.
+  columns:
+  - name: account_id
+    data_tests:
+    - not_null
+  - name: month_end_date
+    data_tests:
+    - not_null
+  - name: dpd_bucket_recomputed
+    data_tests:
+    - accepted_values:
+        arguments:
+          values: *id001
+  - name: month_end_date_format
+    data_tests:
+    - accepted_values:
+        arguments:
+          values:
+          - YYYY-MM-DD
+          - DD/MM/YYYY
+          - MM/DD/YYYY
+          - YYYYMMDD
+  - name: crm_customer_id
+    data_tests:
+    - relationships:
+        arguments:
+          to: ref('customers')
+          field: crm_customer_id
+  data_tests:
+  - unique_combination:
+      arguments:
+        columns:
+        - account_id
+        - month_end_date
+  - expression_true:
+      name: account_monthly_snapshot__bucket_matches_dpd
+      arguments:
+        expression: not bucket_mismatch_flag
+  - expression_true:
+      name: account_monthly_snapshot__dpd_present
+      arguments:
+        expression: dpd is not null
+  - expression_true:
+      name: account_monthly_snapshot__month_end_date_iso_in_source
+      arguments:
+        expression: month_end_date_format = 'YYYY-MM-DD'
+- name: bureau_history
+  description: Bureau score history, every April and October.
+  columns:
+  - name: bank_subject_ref
+    data_tests:
+    - not_null
+  - name: pull_date
+    data_tests:
+    - not_null
+  data_tests:
+  - unique_combination:
+      arguments:
+        columns:
+        - bank_subject_ref
+        - pull_date
+  - expression_true:
+      name: bureau_history__risk_score_in_range
+      arguments:
+        expression: risk_score between 300 and 850
+- name: salary_credit_history
+  description: Monthly salary and income credit pattern per deposit account.
+  columns:
+  - name: deposit_account_id
+    data_tests:
+    - not_null
+  - name: credit_month
+    data_tests:
+    - not_null
+  - name: crm_customer_id
+    data_tests:
+    - relationships:
+        arguments:
+          to: ref('customers')
+          field: crm_customer_id
+  data_tests:
+  - unique_combination:
+      arguments:
+        columns:
+        - deposit_account_id
+        - credit_month
+- name: model_scores
+  description: Existing model scores (risk, break probability, contact timing) with score date and version.
+  columns:
+  - name: score_id
+    data_tests:
+    - unique
+    - not_null
+  - name: case_id
+    data_tests:
+    - relationships:
+        arguments:
+          to: ref('collections_cases')
+          field: case_id
+  data_tests:
+  - expression_true:
+      name: model_scores__no_protected_attributes
+      arguments:
+        expression: not uses_protected_attributes
+- name: offers
+  description: Treatment and hardship offers made to customers and their responses.
+  columns:
+  - name: offer_id
+    data_tests:
+    - unique
+    - not_null
+  - name: case_id
+    data_tests:
+    - relationships:
+        arguments:
+          to: ref('collections_cases')
+          field: case_id
+  - name: program_id
+    data_tests:
+    - relationships:
+        arguments:
+          to: ref('hardship_programs')
+          field: program_id
+- name: metric_definitions
+  description: 'Certified business metrics: definition, formula, grain, source tables.'
+  columns:
+  - name: metric_id
+    data_tests:
+    - unique
+    - not_null
+- name: benchmark_questions
+  description: Natural-language benchmark questions for the Layer 2 demo.
+  columns:
+  - name: question_id
+    data_tests:
+    - unique
+    - not_null
+- name: reference_documents
+  description: Policy and procedure documents for RAG (path, version, applicability).
+  columns:
+  - name: doc_id
+    data_tests:
+    - unique
+    - not_null
+- name: hardship_programs
+  description: 'Hardship program rules: eligibility, limits, payment relief.'
+  columns:
+  - name: program_id
+    data_tests:
+    - not_null
+  - name: version
+    data_tests:
+    - not_null
+  data_tests:
+  - unique_combination:
+      arguments:
+        columns:
+        - program_id
+        - version
+- name: qa_checklist
+  description: Call quality and compliance checklist items with pass criteria.
+  columns:
+  - name: item_no
+    data_tests:
+    - unique
+    - not_null
+- name: agents
+  description: 'Agent roster: site, team, skills, languages, tenure.'
+  columns:
+  - name: agent_id
+    data_tests:
+    - unique
+    - not_null
+- name: case_assignment_history
+  description: Which agent or queue held each case and why.
+  columns:
+  - name: assignment_id
+    data_tests:
+    - unique
+    - not_null
+  - name: case_id
+    data_tests:
+    - relationships:
+        arguments:
+          to: ref('collections_cases')
+          field: case_id
+- name: agent_shifts
+  description: Agent shift schedule and capacity.
+  columns:
+  - name: shift_id
+    data_tests:
+    - unique
+    - not_null
+  - name: agent_id
+    data_tests:
+    - relationships:
+        arguments:
+          to: ref('agents')
+          field: agent_id
+- name: channel_capacity
+  description: Daily channel capacity, usage and cost by time band.
+  columns:
+  - name: date
+    data_tests:
+    - not_null
+  - name: channel
+    data_tests:
+    - not_null
+  - name: time_band
+    data_tests:
+    - not_null
+  data_tests:
+  - unique_combination:
+      arguments:
+        columns:
+        - date
+        - channel
+        - time_band
+- name: ops_events
+  description: Incidents and outages (system, time window, affected tables).
+  columns:
+  - name: event_id
+    data_tests:
+    - unique
+    - not_null
+- name: geo_reference
+  description: 'Postal-area reference: province, city, region, time zone.'
+  columns:
+  - name: fsa
+    data_tests:
+    - unique
+    - not_null
+- name: code_lookups
+  description: Code lists used across tables (outcome codes, reasons, etc.).
+  columns:
+  - name: code_type
+    data_tests:
+    - not_null
+  - name: code
+    data_tests:
+    - not_null
+  data_tests:
+  - unique_combination:
+      arguments:
+        columns:
+        - code_type
+        - code
