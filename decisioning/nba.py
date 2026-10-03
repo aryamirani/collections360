@@ -357,7 +357,7 @@ def explain(d: Decision) -> str:
         if c.action in ("call_daytime", "call_evening", "escalate_senior_agent", "refer_hardship_specialist",
                         "offer_hardship_plan", "offer_payment_plan"):
             mods = [m for m in (g.get(c.action).modifications if g.get(c.action) else [])
-                    if not m.startswith("earliest")]
+                    if not m.startswith("earliest") and m != "serve in French"]  # French: own sentence below
             if mods:
                 lines.append("On the call: " + "; ".join(dict.fromkeys(mods)) + ".")
     fired = _fired_rules_text(d)
@@ -412,6 +412,8 @@ def _alternatives(d: Decision, limit: int = 6) -> list[AlternativeAction]:
             rid, why = blocks[a]
             if (rid, spec.channel) in seen:
                 continue
+            if any(r == rid for r, _ in seen):  # same rule already explained in full above
+                why = f"Blocked by {rid} as well ({spec.channel} is covered by the same rule)."
             seen.add((rid, spec.channel))
             blocked_alts.append(AlternativeAction(action=a, channel=spec.channel, why_not=why))
             continue
