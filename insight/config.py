@@ -38,9 +38,12 @@ DUCKDB_MEMORY = os.environ.get("INSIGHT_DUCKDB_MEMORY", "2GB")
 DUCKDB_THREADS = int(os.environ.get("INSIGHT_DUCKDB_THREADS", "2"))
 QUERY_TIMEOUT_S = float(os.environ.get("INSIGHT_QUERY_TIMEOUT_S", "90"))
 
-# Which physical source the views read: "auto" (silver > cache > raw), "silver", "raw"
-# (raw = cache if built, else the release CSV/Parquet files).
-SOURCE_MODE = os.environ.get("INSIGHT_SOURCE", "auto").lower()
+# Which physical source the views read: "raw" (default: typed Parquet cache of the release files,
+# else the files themselves), "auto"/"silver" (Layer 1 silver first), "csv" (release files only).
+# Default is raw because the organisers' reference answers reproduce exactly on the release
+# tables, while silver deduplicates contact_history (~6% fewer contacts) and changes
+# account_monthly_snapshot, which moves benchmark numbers (see docs/handoff/layer2_insight.md).
+SOURCE_MODE = os.environ.get("INSIGHT_SOURCE", "raw").lower()
 
 # LLM settings. Model ids come from HANDOFF.md.
 MODEL_MAIN = os.environ.get("INSIGHT_MODEL_MAIN", "claude-sonnet-5-5")

@@ -96,8 +96,7 @@ def score_table(gold: str, ours: str, tol: float | None, mode: str, strict_count
     """Match gold rows on their key (first column + any text columns) and compare numbers.
 
     Metric cells use the question tolerance. Count cells (integers in non-metric columns) must be
-    exact when strict_counts, else within 10% (the released data does not reproduce every gold
-    count exactly even with the reference SQL)."""
+    exact when strict_counts, else within 1% (the organisers' scorer may only check the metric)."""
     g = parse_csv_answer(gold)
     o = parse_csv_answer(ours)
     if g is None:
@@ -140,7 +139,7 @@ def score_table(gold: str, ours: str, tol: float | None, mode: str, strict_count
             if is_metric:
                 t = tol if tol is not None else 0.0
             else:
-                t = 0.0 if strict_counts else max(1.0, abs(gv) * 0.10)
+                t = 0.0 if strict_counts else max(1.0, abs(gv) * 0.01)
             if mode == "exact" and is_metric:
                 t = 0.0
             if is_metric and t == 0.0 and not float(gv).is_integer():

@@ -20,7 +20,10 @@ DERIVED_DOCS = {
     ("contact_history", "channel"): "Channel, unified = coalesce(channel_v2, channel) (upstream renamed it 26-Sep-2026)",
     ("contact_history", "channel_v2"): "Same unified channel value as `channel`",
     ("contact_history", "channel_raw"): "Original channel column before unification (null for most rows from 26-Sep)",
-    ("account_monthly_snapshot", "month_end"): "Month-end DATE parsed from month_end_date (mixed formats) - use this",
+    ("account_monthly_snapshot", "month_end"): "Month-end DATE parsed from month_end_date (ISO, dd/mm/yyyy, yyyymmdd; "
+    "the certified treatment) - use this",
+    ("account_monthly_snapshot", "month_end_any"): "Month-end DATE that also parses mm/dd/yyyy rows (~3% of rows, NULL in "
+    "month_end); use only if asked to include every row",
     ("account_monthly_snapshot", "month_end_date"): "Raw month-end text in mixed formats (%Y-%m-%d, %d/%m/%Y, %Y%m%d); prefer month_end",
     ("collections_cases", "is_open"): "outcome IS NULL (case still open)",
     ("collections_cases", "current_bucket_derived"): "Bucket recomputed from current_dpd (recorded current_bucket disagrees in ~4%)",

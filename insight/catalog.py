@@ -14,7 +14,8 @@ Each view reads, in order of preference (see `config.SOURCE_MODE`):
 Trap fixes baked into the views (original values stay available):
   * contact_history.channel   = coalesce(channel_v2, channel)   (raw value in channel_raw)
   * contact_history.channel_v2 = same unified value
-  * account_monthly_snapshot.month_end = DATE parsed from %Y-%m-%d, %d/%m/%Y, %Y%m%d;
+  * account_monthly_snapshot.month_end = DATE parsed from %Y-%m-%d, %d/%m/%Y, %Y%m%d (the reference
+    treatment; mm/dd/yyyy rows stay NULL), month_end_any also parses %m/%d/%Y;
     month_end_date stays text so reference SQL that parses it still works
   * <bucket>_derived columns recompute delinquency buckets from DPD
     (collections_cases.current_bucket_derived, card/loan/snapshot dpd_bucket_derived,
@@ -70,9 +71,16 @@ CREATE OR REPLACE MACRO dpd_to_bucket(d) AS
        ELSE '180+' END
 """
 
+# month_end: the three formats the reference treatment parses (ISO, dd/mm/yyyy, yyyymmdd). Rows keyed
+# mm/dd/yyyy (~3% of rows) stay NULL there, exactly as in the organisers' reference SQL; month_end_any
+# also parses them (all values are month-ends, so day > 12 makes the format unambiguous).
 MONTH_END_PARSE = (
     "coalesce(try_strptime(CAST({c} AS VARCHAR), '%Y-%m-%d'), try_strptime(CAST({c} AS VARCHAR), '%d/%m/%Y'), "
     "try_strptime(CAST({c} AS VARCHAR), '%Y%m%d'))::DATE"
+)
+MONTH_END_ANY_PARSE = (
+    "coalesce(try_strptime(CAST({c} AS VARCHAR), '%Y-%m-%d'), try_strptime(CAST({c} AS VARCHAR), '%d/%m/%Y'), "
+    "try_strptime(CAST({c} AS VARCHAR), '%Y%m%d'), try_strptime(CAST({c} AS VARCHAR), '%m/%d/%Y'))::DATE"
 )
 
 # (table, dpd column, bucket column) -> adds <bucket column>_derived
@@ -210,6 +218,8 @@ def _enriched_select(table: str, cols: list[str]) -> str:
     if table == "account_monthly_snapshot" and "month_end_date" in present:
         if "month_end" not in present:
             extra.append(MONTH_END_PARSE.format(c="month_end_date") + " AS month_end")
+        if "month_end_any" not in present:
+            extra.append(MONTH_END_ANY_PARSE.format(c="month_end_date") + " AS month_end_any")
 
     if table == "collections_cases" and "outcome" in present and "is_open" not in present:
         extra.append("(outcome IS NULL) AS is_open")

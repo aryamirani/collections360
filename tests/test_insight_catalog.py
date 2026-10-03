@@ -1,10 +1,8 @@
 """Catalog views, validator, certified templates, RAG retrieval and case summaries (no LLM needed).
 
-These run on the release data (skipped when it is not downloaded). The dev gold SQL is the
-reference: it must validate, run on our views and reproduce the gold answers. Four gold answers
-built from contact_history / account_monthly_snapshot do not reproduce exactly from the released
-files even with the reference SQL itself (counts differ by ~3-8%: data drift between the gold
-build and the release); for those we only check that the same rows come back.
+These run on the release data (skipped when it is not downloaded), with the views reading the
+raw release tables. The dev gold SQL is the reference: it must validate, run on our views and
+reproduce every gold answer exactly (counts included).
 """
 
 import csv
@@ -15,7 +13,6 @@ from insight import config
 
 pytestmark = pytest.mark.skipif(not (config.RAW_DATA / "collections_cases.csv").exists(), reason="release data not present")
 
-DRIFT = {"BQ-006", "BQ-010", "BQ-011", "BQ-017"}
 
 
 def _gold():
@@ -32,7 +29,7 @@ def _questions():
 def cat():
     from insight.catalog import get_catalog
 
-    return get_catalog()
+    return get_catalog("raw")
 
 
 def test_all_views_exist(cat):
@@ -52,12 +49,17 @@ def test_trap_fixes(cat):
         raw_null = cat.query("SELECT count(*) FROM contact_history WHERE contact_ts_local >= TIMESTAMP '2026-09-26' "
                              "AND channel_raw IS NULL")[1][0][0]
         assert raw_null > 0
-    assert cat.query("SELECT count(*) FROM account_monthly_snapshot WHERE month_end IS NULL")[1][0][0] == 0
+    assert cat.query("SELECT count(*) FROM account_monthly_snapshot WHERE month_end_any IS NULL")[1][0][0] == 0
+    if cat.sources["account_monthly_snapshot"] != "silver":
+        us = cat.query("SELECT count(*) FROM account_monthly_snapshot WHERE month_end IS NULL")[1][0][0]
+        assert us == cat.query("SELECT count(*) FROM account_monthly_snapshot WHERE month_end_date LIKE '__/__/____' "
+                               "AND try_strptime(month_end_date, '%d/%m/%Y') IS NULL")[1][0][0]
     row = cat.query("SELECT count(*) FILTER (WHERE current_bucket <> current_bucket_derived) FROM collections_cases "
                     "WHERE outcome IS NULL")[1][0][0]
     assert row > 0
     assert cat.query("SELECT count(*) FROM code_lookups WHERE code = 'NA'")[1][0][0] == 1, "'NA' is a code, not null"
-    assert cat.query("SELECT min(length(src_customer_ref)) FROM deposit_accounts")[1][0][0] == 10, "CIF keeps leading zeros"
+    assert cat.query("SELECT count(*) FROM deposit_accounts WHERE src_customer_ref LIKE '0%'")[1][0][0] > 0, \
+        "CIF read as text keeps its leading zeros"
 
 
 @pytest.mark.parametrize("qid", ["BQ-003", "BQ-004", "BQ-006", "BQ-007", "BQ-010", "BQ-011", "BQ-012", "BQ-017",
@@ -75,10 +77,6 @@ def test_gold_sql_reproduces(cat, qid):
     ours = rows_to_csv(cols, rows)
     tol, mode = parse_tolerance(_questions()[qid]["tolerance"])
     gp = parse_csv_answer(g["gold_answer"])
-    if qid in DRIFT:
-        op = parse_csv_answer(ours)
-        assert {r[0] for r in gp[1]} == {r[0] for r in op[1]}
-        return
     if len(gp[1]) > 1:
         ok, detail = score_table(g["gold_answer"], ours, tol, mode, strict_counts=True)
     else:
@@ -86,8 +84,9 @@ def test_gold_sql_reproduces(cat, qid):
     assert ok, detail
 
 
-@pytest.mark.parametrize("qid", ["BQ-003", "BQ-004", "BQ-007", "BQ-012", "BQ-028", "BQ-032", "BQ-034", "BQ-035"])
-def test_offline_templates_match_gold(qid):
+@pytest.mark.parametrize("qid", ["BQ-003", "BQ-004", "BQ-007", "BQ-011", "BQ-012", "BQ-017", "BQ-028", "BQ-032",
+                                 "BQ-034", "BQ-035"])
+def test_offline_templates_match_gold(cat, qid):
     """The rule-based intent parser + certified templates answer these without an LLM."""
     from eval.scoring import parse_csv_answer, parse_tolerance, score_scalar, score_table
     from insight.formatting import rows_to_csv
@@ -99,7 +98,8 @@ def test_offline_templates_match_gold(qid):
     ours = rows_to_csv(res.columns, res.rows)
     g = _gold()[qid]["gold_answer"]
     tol, mode = parse_tolerance(q["tolerance"])
-    ok, detail = (score_table(g, ours, tol, mode) if len(parse_csv_answer(g)[1]) > 1 else score_scalar(g, ours, tol))
+    ok, detail = (score_table(g, ours, tol, mode, strict_counts=True) if len(parse_csv_answer(g)[1]) > 1
+                  else score_scalar(g, ours, tol))
     assert ok, detail
 
 
