@@ -127,3 +127,15 @@ def test_policy_invariants_on_a_sample_of_open_cases(con):
         if ACTIONS[a].channel == "call":
             w = d.chosen.window
             assert w.start_local >= "07:00" and w.end_local <= "21:00", (cid, w)
+
+
+def test_batch_context_loader_equals_single_case_loader(con):
+    """The nightly batch and the real-time card share one definition: load_case_contexts == load_case_context."""
+    from decisioning.context import load_case_context, load_case_contexts
+
+    ids = [r[0] for r in con.execute(f"""SELECT case_id FROM {_q(paths()['case_360'])}
+                                         ORDER BY hash(case_id) LIMIT 40""").fetchall()] + [DEMO_CASE]
+    batch = load_case_contexts(ids)
+    assert set(batch) == set(ids)
+    for cid in ids[:15] + [DEMO_CASE]:
+        assert load_case_context(cid) == batch[cid], cid
