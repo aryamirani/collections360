@@ -12,8 +12,8 @@
      email / push / letter message capacity;
    - `agent_shifts` for the plan date: each team's outbound call capacity and evening-slot capacity (agents not
      absent).
-   When the chosen call does not fit, the next allowed action of the same case is tried (another band, then a
-   digital action); if nothing fits, the case is deferred to the next day. Routing items (representative, dispute,
+   When the chosen call does not fit, another call band inside the customer's permitted window is tried, then the
+   case's next allowed action (e.g. a digital one); if nothing fits, the case is deferred to the next day. Routing items (representative, dispute,
    stop contact ...) need no contact capacity. CP-SAT was on the cut list; the greedy is exact per item and runs in
    seconds.
 3. **Human review.** Automated messages (SMS, email, push, letter) are `pending_team_lead` until the team lead
@@ -89,6 +89,7 @@ def _row(d, model_version: str | None) -> dict:
              "start": s.window.start_local, "end": s.window.end_local, "p": s.p_success, "ev": s.expected_value_cad,
              "pressure": s.pressure}
             for s in d.scored if s.action != c.action and s.pressure <= c.pressure][:4]
+    allowed_w = d.guardrail.get(c.action).window if d.guardrail.get(c.action) else None
     inc = INCUMBENT_ACTION.get(str(ctx.get("incumbent_action") or ""))
     inc_block = next((b for b in d.guardrail.blocked + d.safeguard.blocked if b.action == inc), None) if inc else None
     allowed_now = {a.action for a in d.safeguard.allowed}
@@ -108,6 +109,8 @@ def _row(d, model_version: str | None) -> dict:
         "start_local": c.window.start_local if c.window else None,
         "end_local": c.window.end_local if c.window else None,
         "time_zone": c.window.time_zone if c.window else None,
+        "allowed_start_local": allowed_w.start_local if allowed_w else None,
+        "allowed_end_local": allowed_w.end_local if allowed_w else None,
         "p_response": c.p_success, "expected_value_cad": c.expected_value_cad, "cost_cad": c.cost_cad,
         "method": c.method, "routed_by": d.routed_by, "hardship_safeguard": d.safeguard.active,
         "specialist_routing": bool(d.safeguard.active),
@@ -216,6 +219,21 @@ def _band(start: str | None) -> str:
     return "08-12" if s < "08:00" else "17-21"
 
 
+def _other_slot(r, team, fits) -> tuple[str, str] | None:
+    """The first other call band (evening first if it was daytime, else daytime then morning) that overlaps the
+    customer's permitted window and has capacity."""
+    lo = r.get("allowed_start_local") if isinstance(r.get("allowed_start_local"), str) else "08:00"
+    hi = r.get("allowed_end_local") if isinstance(r.get("allowed_end_local"), str) else "21:00"
+    current = _band(r["start_local"])
+    for band, b_lo, b_hi in sorted(CALL_BANDS, key=lambda b: {"12-17": 0, "08-12": 1, "17-21": 2}[b[0]]):
+        if band == current:
+            continue
+        s, e = max(b_lo, lo), min(b_hi, hi)
+        if s < e and fits("call", s, team):
+            return s, e
+    return None
+
+
 def allocate(plan: pd.DataFrame, cap: dict) -> pd.DataFrame:
     """Greedy by expected value under channel and team capacity; overflow falls back to the next allowed action."""
     plan = plan.copy()
@@ -225,7 +243,7 @@ def allocate(plan: pd.DataFrame, cap: dict) -> pd.DataFrame:
     have_team = bool(team_left)
     order = plan.assign(_v=plan["expected_value_cad"].fillna(-1e9)).sort_values(
         ["_v", "case_id"], ascending=[False, True]).index
-    status, final, fell_back = {}, {}, {}
+    status, final, fell_back, reslot = {}, {}, {}, {}
 
     def fits(channel: str, start: str | None, team: str | None) -> bool:
         if channel == "call":
@@ -261,6 +279,13 @@ def allocate(plan: pd.DataFrame, cap: dict) -> pd.DataFrame:
             take(r["channel"], r["start_local"], team)
             status[i] = "planned"
             continue
+        if r["channel"] == "call":  # best slot full: another band inside the customer's permitted window
+            slot = _other_slot(r, team, fits)
+            if slot:
+                take("call", slot[0], team)
+                status[i] = "planned_other_slot"
+                reslot[i] = slot
+                continue
         for alt in json.loads(r["alternatives_json"] or "[]"):
             if alt["channel"] == "none" or not fits(alt["channel"], alt["start"], team):
                 continue
@@ -280,6 +305,10 @@ def allocate(plan: pd.DataFrame, cap: dict) -> pd.DataFrame:
         plan.at[i, "planned_channel"] = alt["channel"]
         plan.at[i, "start_local"], plan.at[i, "end_local"] = alt["start"], alt["end"]
         plan.at[i, "capacity_note"] = f"{fell_back[i].replace('_', ' ')} was over capacity; next allowed action used"
+    for i, (s, e) in reslot.items():
+        plan.at[i, "capacity_note"] = (f"best slot {plan.at[i, 'start_local']}-{plan.at[i, 'end_local']} full; "
+                                       f"moved to {s}-{e}")
+        plan.at[i, "start_local"], plan.at[i, "end_local"] = s, e
     plan.loc[plan["allocation"] == "deferred_capacity", "capacity_note"] = "over capacity today: deferred to tomorrow"
     plan["review_status"] = [
         "awaiting_supervisor" if a == "supervisor"

@@ -99,6 +99,16 @@ def test_greedy_allocation_respects_capacity_and_falls_back():
            "team_calls": {"T1": 10}, "team_evening": {"T1": 1}}
     out = nightly.allocate(_plan_rows(), cap).set_index("case_id")
     assert out.loc["A", "allocation"] == "planned"  # highest value gets the one evening slot
+    assert out.loc["B", "allocation"] == "planned_other_slot"  # same call, daytime band
+    assert (out.loc["B", "start_local"], out.loc["B", "end_local"]) == ("12:00", "17:00")
+    assert out.loc["C", "allocation"] == "planned_other_slot"
+
+
+def test_allocation_falls_back_then_defers_when_no_call_slot_is_left():
+    cap = {"call_band": {"08-12": 0, "12-17": 0, "17-21": 10}, "message": {"sms": 5, "email": 5},
+           "team_calls": {"T1": 10}, "team_evening": {"T1": 1}}
+    out = nightly.allocate(_plan_rows(), cap).set_index("case_id")
+    assert out.loc["A", "allocation"] == "planned"
     assert out.loc["B", "allocation"] == "planned_fallback" and out.loc["B", "planned_action"] == "sms_payment_link"
     assert out.loc["C", "allocation"] == "deferred_capacity"
     assert out.loc["D", "allocation"] == "route"
