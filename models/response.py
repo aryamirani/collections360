@@ -173,6 +173,11 @@ def train(sample: int = DEFAULT_SAMPLE, df: pd.DataFrame | None = None, make_cur
     (out / "meta.json").write_text(json.dumps(meta, indent=2, default=str))
     if make_current:
         (models_dir() / NAME / "current.json").write_text(json.dumps({"version": version}, indent=2))
+        from models.train import MODEL_CARD, current_meta, write_model_card
+
+        cure = current_meta("cure_30d")
+        if cure:
+            write_model_card(cure, MODEL_CARD, response_meta=meta)
     clear_cache()
     if verbose:
         t = meta["metrics"]["test"]

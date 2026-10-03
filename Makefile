@@ -63,7 +63,7 @@ profile: ## Column profile -> data/dq/profile.parquet
 	$(UV) python -m ingest.profile
 
 silver: ## dbt silver models + tests -> data/silver, data/quarantine (gold needs identity first)
-	$(UV) dbt build --project-dir dbt --profiles-dir dbt --select silver quarantine staging
+	$(UV) dbt build --project-dir dbt --profiles-dir dbt --select silver quarantine staging --exclude "path:tests/gold"
 
 dq: ## DQ issue register -> data/dq/dq_issues.parquet + docs/data_quality_report.md
 	$(UV) python -m dq.report
@@ -93,9 +93,9 @@ features: ## TODO(Naman): build offline + online feature store (features/)
 	@if [ -f features/build.py ]; then $(UV) python -m features.build; \
 	else echo "TODO(Naman): features/build.py not written yet (see docs/handoff/glue.md)"; fi
 
-train: ## TODO(Shardul): train and calibrate models (models/)
-	@if [ -f models/train.py ]; then $(UV) python -m models.train; \
-	else echo "TODO(Shardul): models/train.py not written yet (see docs/handoff/glue.md)"; fi
+train: ## Layer 4: P(cure in 30 days) + action-response models -> data/models (+ docs/model_card.md)
+	$(UV) python -m models.train
+	$(UV) python -m models.response
 
 nba: ## TODO(Shardul): score open cases / build the nightly plan (decisioning/)
 	@if [ -f decisioning/nightly.py ]; then $(UV) python -m decisioning.nightly; \
