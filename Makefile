@@ -97,9 +97,8 @@ train: ## Layer 4: P(cure in 30 days) + action-response models -> data/models (+
 	$(UV) python -m models.train
 	$(UV) python -m models.response
 
-nba: ## TODO(Shardul): score open cases / build the nightly plan (decisioning/)
-	@if [ -f decisioning/nightly.py ]; then $(UV) python -m decisioning.nightly; \
-	else echo "TODO(Shardul): decisioning/nightly.py not written yet (see docs/handoff/glue.md)"; fi
+nba: ## Layer 4: decide every open case + greedy plan under capacity -> data/decisions/nightly_plan_<as_of>.parquet
+	$(UV) python -m decisioning.nightly
 
 # ---------------------------------------------------------------- Layer 2 (Arya)
 benchmark: ## Answer every benchmark question -> submission/benchmark_answers.csv
