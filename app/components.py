@@ -115,9 +115,12 @@ def render_nba(nba: NBAResponse) -> None:
          f"{chip('confidence ' + nba.confidence_flag, 'good' if nba.confidence_flag == 'high' else 'warn')}"
          f"{chip('pressure ' + str(act.get('pressure', '?')))}{approval}"
          f"<p style='margin:10px 0 4px 0'>{nba.explanation}</p></div>")
+    if nba.model_version and nba.model_version.startswith("killswitch"):
+        st.error("Kill-switch on: this is the incumbent engine's action (policy rules still applied). Model "
+                 "ranking is paused by model risk (Audit page).", icon=":material/power_settings_new:")
     if nba.reasons:
         st.markdown("**Why**")
-        for r in nba.reasons[:3]:
+        for r in nba.reasons:
             st.markdown(f"- {r.text}")
     if nba.hardship.flag:
         q = f' "{nba.hardship.evidence_quote}"' if nba.hardship.evidence_quote else ""
@@ -133,9 +136,15 @@ def render_nba(nba: NBAResponse) -> None:
     with c2, st.expander(f"Why not ...? ({len(nba.alternatives)})"):
         for a in nba.alternatives:
             st.markdown(f"- **{a.action.replace('_', ' ')}**: {a.why_not}")
-    if nba.scores:
-        st.caption(" · ".join(f"{k} {v:.2f}" for k, v in nba.scores.items())
-                   + (f" · incumbent: {nba.incumbent_action}" if nba.incumbent_action else ""))
+    meta = [f"{k} {v:.2f}" for k, v in nba.scores.items()]
+    if nba.expected_value_cad is not None:
+        meta.append(f"expected value ${nba.expected_value_cad:,.0f} net of cost")
+    if nba.incumbent_action:
+        meta.append(f"incumbent: {nba.incumbent_action}")
+    meta.append(f"model: {nba.model_version or 'rule baseline'}")
+    if nba.latency_ms is not None:
+        meta.append(f"{nba.latency_ms} ms")
+    st.caption(" · ".join(meta))
 
 
 def review_form(nba: NBAResponse, user_id: str, role: str, stage: str = "agent", key: str = "review") -> None:

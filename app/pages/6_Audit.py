@@ -62,8 +62,12 @@ with tab_log:
                 if st.button("Replay this decision"):
                     res = nba_provider.replay(entry)
                     if not res.get("available"):
-                        common.placeholder("Layer 4, Shardul", "replay re-runs the logged features through the "
+                        common.placeholder("Layer 4", "replay re-runs the logged features through the "
                                            "logged model and rule versions (<code>decisioning.replay.replay</code>).")
+                    elif "match" in res:
+                        (st.success if res["match"] else st.warning)(
+                            "Replay matches the logged decision." if res["match"] else
+                            f"Replay differs: {res.get('differences') or res.get('note')}")
                     st.json(json.loads(json.dumps(res, default=str)), expanded=False)
         if st.button("Export decision log to Parquet"):
             out = decision_log.export_parquet()
@@ -93,9 +97,107 @@ with tab_gov:
         st.dataframe(dq, hide_index=True, width="stretch")
 
 with tab_fair:
-    common.placeholder("Layer 4 / glue", "fairness (Fairlearn parity of recommended action intensity across "
-                       "protected grounds, offline only), calibration and drift monitoring, and the kill-switch back "
-                       "to the incumbent strategy arrive with the models.")
+    from decisioning import killswitch
+    from models.registry import models_dir
+
+    st.markdown("**Kill-switch.** Serve the incumbent engine's action instead of the model's pick. The guardrail, "
+                "the hardship safeguard and the monotone cap still apply.")
+    ks = killswitch.state()
+    k = st.columns([1, 3])
+    k[0].metric("Kill-switch", "ON" if ks.get("enabled") else "off")
+    if ks.get("set_by"):
+        k[1].caption(f"Last change by {ks.get('set_by')} at {ks.get('set_at_utc', '')}: {ks.get('reason', '')}")
+    with st.form("killswitch"):
+        reason = st.text_input("Reason (required)")
+        label = "Turn OFF (back to model ranking)" if ks.get("enabled") else "Turn ON (serve the incumbent)"
+        if st.form_submit_button(label, type="primary"):
+            try:
+                killswitch.set_state(not ks.get("enabled"), f"{ctx['role']}-demo", reason)
+                st.success("Kill-switch updated; the next recommendation uses it.")
+            except ValueError as err:
+                st.error(str(err))
+    hist = killswitch.history(10)
+    if hist:
+        st.dataframe(pd.DataFrame(hist), hide_index=True, width="stretch")
+
+    def _meta(name: str) -> dict | None:
+        p = models_dir() / name / "current.json"
+        if not p.exists():
+            return None
+        v = json.loads(p.read_text())["version"]
+        return json.loads((models_dir() / name / v / "meta.json").read_text())
+
+    cure, resp = _meta("cure_30d"), _meta("contact_response")
+    st.markdown("**Models in service** (`docs/model_card.md`)")
+    if cure is None:
+        common.empty_state("No trained models", "Run `make train`; until then the rule baseline serves.")
+    else:
+        rows = []
+        for m in (cure, resp):
+            if m:
+                t = m["metrics"]["test"]
+                rows.append({"model": m["name"], "version": m["version"], "test AUC": t["auc"], "Brier": t["brier"],
+                             "Brier (base rate)": t["brier_base_rate"], "ECE": t["ece"],
+                             "features": len(m["features"])})
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+        cal = pd.DataFrame(cure["metrics"]["test"]["calibration"])
+        try:
+            import plotly.graph_objects as go
+
+            fig = go.Figure([go.Scatter(x=cal["p_mean"], y=cal["observed"], mode="lines+markers", name="test"),
+                             go.Scatter(x=[0, 1], y=[0, 1], mode="lines", name="perfect",
+                                        line={"dash": "dot", "color": "#999"})])
+            fig.update_layout(height=280, margin={"l": 10, "r": 10, "t": 30, "b": 10},
+                              title="P(cure within 30 days): calibration on test", xaxis_title="predicted",
+                              yaxis_title="observed")
+            st.plotly_chart(fig, width="stretch")
+        except ImportError:
+            st.dataframe(cal, hide_index=True)
+        st.caption("Test AUC needs context: many test-month cases are still open (cure = 0) and the features "
+                   f"separate that open book; among cases closed by 28 Sep the AUC is "
+                   f"{cure['metrics']['test_closed_by_snapshot']['auc']}.")
+
+    fair_p = models_dir() / "fairness.json"
+    st.markdown("**Fairness** (offline, model risk view, aggregates only; `docs/fairness_report.md`)")
+    if fair_p.exists():
+        fr = json.loads(fair_p.read_text())["decisions"]
+        if fr.get("available"):
+            st.dataframe(pd.DataFrame([{"attribute": a["label"], **a["gaps"]} for a in fr["attributes"].values()
+                                       if a["gaps"]]), hide_index=True, width="stretch")
+            st.caption("pressure_gap = largest minus smallest group mean pressure (0-5); DI ratio = smallest group "
+                       "share of high-pressure recommendations / largest (< 0.8 flagged). Incumbent shown alongside.")
+    else:
+        common.empty_state("Fairness check not run", "Run `make fairness` (after `make nba`).")
+
+    bt_p = models_dir() / "backtest.json"
+    st.markdown("**Backtest vs the incumbent** (`docs/backtest_report.md`)")
+    if bt_p.exists():
+        bt = json.loads(bt_p.read_text())
+        a, b = bt.get("book", {}), bt.get("off_policy", {})
+        c = st.columns(4)
+        if a.get("available"):
+            c[0].metric("Incumbent recs breaking a rule today", f"{a['incumbent_blocked_today']:,}",
+                        f"{a['incumbent_blocked_share']:.1%} of cases", delta_color="off")
+            c[1].metric("Hardship cases: mean pressure", a["hardship_our_pressure"],
+                        f"incumbent {a['hardship_incumbent_pressure']}", delta_color="off")
+        if b.get("available"):
+            c[2].metric("Response rate per contact", f"{b['collections360']['response_rate_dr']:.1%}",
+                        f"{b['lift']['response_rate_pts'] * 100:+.1f} pts vs incumbent")
+            c[3].metric("Net recovery per contact", f"${b['collections360']['recovery_per_contact_cad_dr']:.2f}",
+                        f"{b['lift']['net_per_contact_cad']:+.2f} CAD vs incumbent")
+    else:
+        common.empty_state("Backtest not run", "Run `make backtest` (after `make nba`).")
+
+    st.markdown("**Replay check**: re-run fresh recommendations from their logged versions; every field must match.")
+    if st.button("Replay 10 open cases"):
+        from decisioning.replay import replay_sample
+
+        try:
+            ids = services.worklist("supervisor", {}, limit=10)["case_id"].tolist()
+            st.json(replay_sample(ids), expanded=False)
+        except Exception as err:  # noqa: BLE001  demo button: show the error, never crash the page
+            st.error(str(err))
     st.markdown("- Protected attributes are read only here, in aggregate, by model risk (`governance/roles.yaml`).\n"
-                "- Hardship can only lower pressure: Layer 4's monotone counterfactual test.\n"
-                "- Kill-switch: falls back to `collections_cases.nba_recommendation_last` (the incumbent engine).")
+                "- Hardship can only lower pressure: `tests/test_decisioning_monotone.py` (synthetic, 2,695 pairs) and "
+                "`tests/test_decisioning_data.py` (real cases with the models ranking).\n"
+                "- Kill-switch falls back to `collections_cases.nba_recommendation_last` (the incumbent engine).")

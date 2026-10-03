@@ -64,9 +64,10 @@ rows = [
               "data/gold/c360_customer.parquet (until built, the C360 panel uses identity + silver)", "Arya"),
     layer_row("Layer 1 · DQ register", status["dq_issues"], "data/dq/dq_issues.parquet", "Arya"),
     layer_row("Layer 2 · Q&A (insight.answer)", l2, "scope guard, NL to SQL, document RAG", "Arya"),
-    layer_row("Layer 3 · Feature store", status["feature_list"], "features/feature_list.yaml + offline/online store", "Naman"),
+    layer_row("Layer 3 · Feature store", status["feature_list"],
+              "features/feature_list.yaml, offline training set, online SQLite store, text insights", "Naman"),
     layer_row("Layer 4 · NBA and review", nba_provider.decisioning_available(),
-              "decisioning.nba.recommend (placeholder card until then)", "Shardul"),
+              "guardrail, hardship safeguard, models (make train), nightly plan (make nba), review, replay", "Shardul"),
     layer_row("Decision log", status["decision_log"], "data/decisions/decision_log.jsonl", "shared"),
 ]
 common.html("<table style='width:100%;font-size:0.9rem'><tr><th align=left>Component</th><th align=left>Status</th>"
