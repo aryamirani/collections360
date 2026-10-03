@@ -1,0 +1,39 @@
+[project]
+name = "collections360"
+version = "0.1.0"
+description = "Collections360: golden C360, Q&A, feature store and Next Best Action for collections"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "duckdb>=1.1",
+    "polars>=1.0",
+    "pyarrow>=16",
+    "pandas>=2.2",
+    "pyyaml>=6",
+    "jinja2>=3.1",
+    "pydantic>=2.7",
+    "python-dotenv>=1.0",
+    "huggingface_hub>=0.30",
+    "anthropic>=0.60",
+    "sqlglot>=25",
+    "splink>=4.0",
+    "dbt-duckdb>=1.8",
+    "lightgbm>=4.3",
+    "scikit-learn>=1.5",
+    "shap>=0.45",
+    "fastapi>=0.110",
+    "uvicorn>=0.30",
+    "streamlit>=1.36",
+    "plotly>=5.22",
+    "rapidfuzz>=3.9",
+    "jellyfish>=1.0",
+    "phonenumbers>=8.13",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.5"]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 110
