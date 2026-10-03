@@ -9,7 +9,8 @@ teammates pull the prebuilt bundle published here.
     uv run python scripts/data_bundle.py pull                # download + verify + extract into data/
     uv run python scripts/data_bundle.py status              # what the release holds
 
-Groups are uploaded in priority order (gold/identity first, then silver). The manifest is uploaded last,
+Groups are uploaded in priority order (gold, identity, dq). Silver (~3 GB) is not published: `make bootstrap`
+rebuilds it locally from raw with `make bronze silver` (~10 min, deterministic). The manifest is uploaded last,
 so its presence means the release is complete; `pull --partial` takes whatever groups are there.
 Release assets have no storage or bandwidth quota (unlike Git LFS), and stay private with the repo.
 Requires the GitHub CLI (`gh auth login`) with access to the repo.
@@ -23,21 +24,24 @@ import json
 import subprocess
 import sys
 import tarfile
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 DATA = REPO / "data"
 DIST = REPO / "dist" / "bundle"
 TAG = "data-v1"
-PART_BYTES = 1_900_000_000  # GitHub release assets must be < 2 GiB
+CHUNK_BYTES = 48 * 1024 * 1024  # small chunks: a flaky link only ever re-sends one chunk (assets must be < 2 GiB)
 
 # group name -> paths under data/ (priority order: what teammates need first)
 GROUPS: dict[str, list[str]] = {
     "gold": ["gold"],
     "identity": ["identity"],
     "dq": ["dq", "quarantine"],
-    "silver": ["silver"],
 }
+# Not published (too slow to upload, ~3 GB): rebuilt locally from raw, deterministically, in ~10 min.
+# Silver uses fixed rules only (dedupe ties broken on the unique contact_id), so every rebuild is identical.
+LOCAL_BUILD = {"silver": "make bronze silver"}
 EXCLUDE = ("_sample_",)
 
 
@@ -62,37 +66,39 @@ def _sha256(p: Path) -> str:
 
 
 def pack() -> None:
+    """One tar per group, split into CHUNK_BYTES chunks (`<group>.tar.000`, ...) with checksums."""
     DIST.mkdir(parents=True, exist_ok=True)
     for old in DIST.glob("*"):
         old.unlink()
     manifest: dict = {"tag": TAG, "groups": {}}
     for group in GROUPS:
+        tar_path = DIST / f"{group}.tar"
         files = _files(group)
-        parts, cur, size = [], [], 0
-        for f in files:
-            s = f.stat().st_size
-            if cur and size + s > PART_BYTES:
-                parts.append(cur)
-                cur, size = [], 0
-            cur.append(f)
-            size += s
-        if cur:
-            parts.append(cur)
-        names = []
-        for i, chunk in enumerate(parts):
-            name = f"{group}.part{i:02d}.tar"
-            with tarfile.open(DIST / name, "w") as tar:
-                for f in chunk:
-                    tar.add(f, arcname=str(f.relative_to(DATA)))
-            names.append({"name": name, "sha256": _sha256(DIST / name), "bytes": (DIST / name).stat().st_size})
-            print(f"packed {name}: {len(chunk)} files, {names[-1]['bytes'] / 1e6:.0f} MB")
-        manifest["groups"][group] = names
+        with tarfile.open(tar_path, "w") as tar:
+            for f in files:
+                tar.add(f, arcname=str(f.relative_to(DATA)))
+        entry = {"tar_sha256": _sha256(tar_path), "tar_bytes": tar_path.stat().st_size, "chunks": []}
+        with tar_path.open("rb") as src:
+            for i, block in enumerate(iter(lambda: src.read(CHUNK_BYTES), b"")):
+                name = f"{group}.tar.{i:03d}"
+                (DIST / name).write_bytes(block)
+                entry["chunks"].append({"name": name, "sha256": hashlib.sha256(block).hexdigest(), "bytes": len(block)})
+        tar_path.unlink()
+        manifest["groups"][group] = entry
+        print(f"packed {group}: {len(files)} files, {entry['tar_bytes'] / 1e6:.0f} MB in {len(entry['chunks'])} chunks")
     (DIST / "manifest.json").write_text(json.dumps(manifest, indent=2))
     print(f"manifest written: {DIST / 'manifest.json'}")
 
 
-def _gh(*args: str, check: bool = True) -> subprocess.CompletedProcess:
-    return subprocess.run(["gh", *args], cwd=REPO, text=True, capture_output=True, check=check)
+def _gh(*args: str, check: bool = True, retries: int = 1) -> subprocess.CompletedProcess:
+    for attempt in range(1, retries + 1):
+        r = subprocess.run(["gh", *args], cwd=REPO, text=True, capture_output=True)
+        if r.returncode == 0 or not check:
+            return r
+        print(f"gh {' '.join(args[:2])} failed (attempt {attempt}/{retries}): {r.stderr.strip()[:300]}", flush=True)
+        if attempt < retries:
+            time.sleep(min(60, 10 * attempt))
+    raise SystemExit(f"gh {' '.join(args)} failed after {retries} attempts")
 
 
 def _release_assets() -> set[str]:
@@ -106,19 +112,21 @@ def push() -> None:
     manifest = json.loads((DIST / "manifest.json").read_text())
     if _gh("release", "view", TAG, check=False).returncode != 0:
         _gh("release", "create", TAG, "--title", "Prebuilt data (derived from the public Maple dataset)",
-            "--notes", "Derived data under data/: gold, identity, dq/quarantine, silver. "
+            "--notes", "Derived data under data/: gold, identity, dq/quarantine (silver is rebuilt locally). "
             "Fetch with `make data-pull`. Rebuild from raw with `make rebuild`.")
     have = _release_assets()
-    for group, parts in manifest["groups"].items():
-        for p in parts:
+    manifest["groups"] = {g: v for g, v in manifest["groups"].items() if g in GROUPS}
+    (DIST / "manifest.json").write_text(json.dumps(manifest, indent=2))
+    for group, entry in manifest["groups"].items():
+        n = len(entry["chunks"])
+        for i, p in enumerate(entry["chunks"], 1):
             if p["name"] in have:
-                print(f"skip {p['name']} (already uploaded)")
                 continue
-            print(f"uploading {p['name']} ({p['bytes'] / 1e6:.0f} MB) ...", flush=True)
-            _gh("release", "upload", TAG, str(DIST / p["name"]), "--clobber")
+            print(f"uploading {p['name']} ({i}/{n}, {p['bytes'] / 1e6:.0f} MB) ...", flush=True)
+            _gh("release", "upload", TAG, str(DIST / p["name"]), "--clobber", retries=40)
         # a per-group marker so partial pulls know the group is complete
         marker = DIST / f"{group}.complete.json"
-        marker.write_text(json.dumps(parts))
+        marker.write_text(json.dumps(entry))
         _gh("release", "upload", TAG, str(marker), "--clobber")
         print(f"group {group} complete", flush=True)
     _gh("release", "upload", TAG, str(DIST / "manifest.json"), "--clobber")
@@ -139,21 +147,30 @@ def pull(partial: bool) -> int:
     tmp.mkdir(parents=True, exist_ok=True)
     for group in complete:
         _gh("release", "download", TAG, "-p", f"{group}.complete.json", "-D", str(tmp), "--clobber")
-        parts = json.loads((tmp / f"{group}.complete.json").read_text())
-        for p in parts:
-            dest = tmp / p["name"]
-            if not (dest.exists() and _sha256(dest) == p["sha256"]):
-                print(f"downloading {p['name']} ({p['bytes'] / 1e6:.0f} MB) ...", flush=True)
-                _gh("release", "download", TAG, "-p", p["name"], "-D", str(tmp), "--clobber")
-                if _sha256(dest) != p["sha256"]:
-                    raise SystemExit(f"checksum mismatch for {p['name']}")
-            with tarfile.open(dest) as tar:
-                tar.extractall(DATA, filter="data")
-            dest.unlink()
+        entry = json.loads((tmp / f"{group}.complete.json").read_text())
+        print(f"downloading {group} ({entry['tar_bytes'] / 1e6:.0f} MB, {len(entry['chunks'])} chunks) ...", flush=True)
+        _gh("release", "download", TAG, "-p", f"{group}.tar.*", "-D", str(tmp), "--skip-existing", retries=5)
+        tar_path = tmp / f"{group}.tar"
+        with tar_path.open("wb") as out:
+            for p in entry["chunks"]:
+                chunk = tmp / p["name"]
+                if _sha256(chunk) != p["sha256"]:
+                    chunk.unlink()
+                    raise SystemExit(f"checksum mismatch for {p['name']}; re-run `make data-pull`")
+                out.write(chunk.read_bytes())
+        if _sha256(tar_path) != entry["tar_sha256"]:
+            raise SystemExit(f"checksum mismatch for {group}.tar; re-run `make data-pull`")
+        with tarfile.open(tar_path) as tar:
+            tar.extractall(DATA, filter="data")
+        tar_path.unlink()
+        for p in entry["chunks"]:
+            (tmp / p["name"]).unlink()
         print(f"extracted group {group}")
     missing = [g for g in GROUPS if g not in complete]
     if missing:
         print(f"not in release yet: {missing}; build them with `make rebuild`")
+    for g, cmd in LOCAL_BUILD.items():
+        print(f"{g} is not published; build it locally with `{cmd}` (`make bootstrap` does this)")
     return 0
 
 

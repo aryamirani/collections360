@@ -11,18 +11,27 @@ Living handoff doc for **Collections360** (team TooManyCooks, CIBC hackathon bui
 ```bash
 gh repo clone aryamirani/collections360 && cd collections360
 gh auth login            # if not already: needed to pull the prebuilt data release
-make bootstrap           # env + raw data (HuggingFace) + prebuilt data (GitHub release) or rebuild + L2 cache
+make bootstrap           # env + raw (HuggingFace) + prebuilt gold/identity/dq (release) + local silver + L2 cache
 cp .env.example .env     # then set ANTHROPIC_API_KEY (Layer 2 LLM path, Layer 3 text extraction)
 make test                # ~170 tests
 make app                 # Streamlit on :8501 (role selector in the sidebar)
 make api                 # FastAPI on :8000 (/docs)
 ```
 
-- `make bootstrap` is idempotent:
-  - It downloads the public raw dataset from HuggingFace (~2.3 GB zip, fast).
-  - It pulls the prebuilt derived data from GitHub release `data-v1`: gold, identity, DQ/quarantine and silver, ~4.3 GB.
-  - If any of that isn't uploaded yet, it rebuilds from raw with `make rebuild` (~25 min on an 8 GB laptop).
-- See what the release holds: `make data-status`. Rebuild everything yourself: `make rebuild`. Publish refreshed data: `make data-push`.
+- **Where the data comes from** (you get all of it from `make bootstrap`; nothing is copied from Arya's laptop):
+
+  | Data | Source | Size / time |
+  |---|---|---|
+  | Raw dataset (`maple_data/`) | organisers' public HuggingFace dataset, downloaded by `make data-raw` | 2.3 GB zip, ~1 min |
+  | `data/gold`, `data/identity`, `data/dq`, `data/quarantine` | **prebuilt**, GitHub release `data-v1` on this repo, pulled by `make data-pull` (needs `gh auth login` + repo access) | ~1.1 GB in 48 MB chunks, checksummed |
+  | `data/silver` (31 tables) | **built locally** from raw by `make bronze silver`. Not published: 3 GB is too slow to upload from our network | ~10 min |
+  | `data/cache/insight` (Layer 2) | built locally by `make insight-cache` | ~1 min |
+
+- **Your local silver matches Arya's exactly.** It is built only from the raw files and fixed rules: the one de-duplication breaks ties on the unique `contact_id`, exact duplicates are identical rows, and nothing uses the clock or randomness. Only metadata columns like `_extract_ts` differ.
+- If the release isn't reachable, `make bootstrap` falls back to `make rebuild`: everything from raw (~25 min), including identity resolution (Splink, seeded).
+  - The only expected difference after a full rebuild is the identity `linked_at` timestamp.
+  - Rebuilding identity yourself can in principle move a borderline match, because of floating-point order in multithreaded runs. Prefer the published identity/gold so everyone shares the same `golden_customer_id`s.
+- Check what's published: `make data-status`. Republish after changing gold/identity/dq: `make data-push`.
 - `make help` lists every target. All targets use `uv` (Python 3.12).
 
 ## 1. Who owns what / status
@@ -42,7 +51,7 @@ make api                 # FastAPI on :8000 (/docs)
   - Protected columns may be used **only** for offline fairness tests (`model_risk` role).
 - Every decision shown to an agent has a plain-English reason. A human can review anything that affects a customer. Financial hardship must be flagged (it can lower pressure, never raise it).
 - **Commits:** plain messages, **no Claude/AI co-author lines** (AI usage is disclosed in the README at the end). Each teammate commits their own work under their own GitHub account.
-- **Never commit data** (`maple_data/`, `data/`, `dist/` are gitignored). Publish data through the release (`make data-push`).
+- **Never commit data** (`maple_data/`, `data/`, `dist/` are gitignored). Publish gold/identity/dq through the release (`make data-push`).
 - "Today" is the snapshot date **2026-09-28** everywhere, never the wall clock.
 
 ## 3. Environment and machine notes
@@ -133,7 +142,7 @@ Brief: `PLAN.md` §6 "Layer 4". The interface contract is in `docs/handoff/glue.
 
 ## 9. Log (newest first)
 
-- **3 Oct ~20:00.** Made the repo self-contained: `make bootstrap` (raw from HuggingFace + prebuilt data from GitHub release `data-v1`, or a full rebuild). This doc was restructured for handover to Naman.
+- **3 Oct ~20:30.** Made the repo self-contained. `make bootstrap` gets raw data from HuggingFace, prebuilt gold/identity/dq from GitHub release `data-v1` (48 MB chunks, because the upload link is slow and flaky), and builds silver locally (deterministic). This doc was restructured for handover. Stashed (`git stash list`): an unfinished, untested steward-feedback change to `identity/` from a stopped agent.
 - **3 Oct ~19:15.** Gold built (`c360_customer`, `case_360`, `contact_events`). Contract Q1–Q10 pass, pytest 169 passed. API and app serve from gold. Details in `docs/handoff/layer1_gold.md`.
 - **3 Oct ~18:30.** Glue done: governance tags/roles/views, `contracts/c360_customer.yaml`, FastAPI, Streamlit (6 pages), Makefile, CI (green, blocking). Details in `docs/handoff/glue.md`.
 - **3 Oct ~18:10.** Layer 2 built: `insight.answer(question, role)`. Offline dev score 17/21 (5/8 held out). All 12 dev gold SQL reproduce exactly. Details in `docs/handoff/layer2_insight.md`.

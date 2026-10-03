@@ -20,11 +20,12 @@ setup: ## Install the Python 3.12 env (uv sync)
 
 # ---------------------------------------------------------------- one-command bootstrap (fresh clone)
 RAW_DIR := maple_data/maple_collections_release
-bootstrap: setup data-raw ## Fresh clone -> ready: env, raw data, prebuilt data (or rebuild), Layer 2 cache
+bootstrap: setup data-raw ## Fresh clone -> ready: env, raw data, prebuilt gold/identity/dq + local silver, L2 cache
 	@$(UV) python scripts/data_bundle.py pull --partial || true
-	@if [ ! -f data/gold/c360_customer.parquet ] || [ ! -f data/identity/identity_crosswalk.parquet ] \
-	   || [ ! -f data/silver/collections_cases.parquet ]; then \
-	  echo "prebuilt data incomplete -> rebuilding from raw (~25 min)"; $(MAKE) rebuild; fi
+	@if [ ! -f data/gold/c360_customer.parquet ] || [ ! -f data/identity/identity_crosswalk.parquet ]; then \
+	  echo "prebuilt gold/identity not available -> full rebuild from raw (~25 min)"; $(MAKE) rebuild; \
+	elif [ ! -f data/silver/collections_cases.parquet ]; then \
+	  echo "building silver locally from raw (~10 min, deterministic)"; $(MAKE) bronze silver; fi
 	$(MAKE) insight-cache
 	@echo "ready: data/{silver,gold,identity,dq} built. Try: make app"
 
@@ -33,7 +34,7 @@ data-raw: ## Download + unzip the public raw dataset from HuggingFace (skips if 
 	  $(UV) hf download nuxsh/maple-collections-hackathon --repo-type dataset --local-dir maple_data \
 	    --exclude "maple_collections_voice.zip" && cd maple_data && unzip -q -o maple_collections_release.zip; fi
 
-data-pull: ## Fetch prebuilt data/ from the GitHub release (gh auth required)
+data-pull: ## Fetch prebuilt gold/identity/dq from the GitHub release (gh auth required; silver is built locally)
 	$(UV) python scripts/data_bundle.py pull --partial
 
 data-push: ## Maintainers: pack data/ and upload it to the GitHub release
