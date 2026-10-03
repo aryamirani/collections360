@@ -59,6 +59,13 @@ cd maple_data && unzip maple_collections_release.zip
 
 _Updated as work lands. Newest first._
 
+- **3 Oct ~18:10 IST: L2 built** (details in `docs/handoff/layer2_insight.md`).
+  - Interface: `from insight import answer, recompile, AnswerCard`; `answer(question, role)` never raises.
+  - Routes: certified-metric templates (14 of 15 metrics), LLM NL→SQL with a sqlglot validator, BM25 policy RAG with gold-style citations, case look-up over transcripts, ops/incident questions, and a scope guard (rules → LLM router → heuristic fallback).
+  - **Offline dev score (no LLM): 17/21 overall, 5/8 held out.** All 12 dev gold SQL reproduce exactly on the catalog views.
+  - The LLM path is tested with a mock but has **never made a real call: it needs `ANTHROPIC_API_KEY` in `.env`**. A full run is estimated at $1–2.
+  - Benchmark: `uv run python eval/run_benchmark.py --questions <csv> --out submission/benchmark_answers.csv`, then `eval/score_dev.py`.
+  - Decisions: "Can we sue…" is refused as legal advice (no document covers it); FSA/postal breakdowns are refused as a proxy; the scored answer uses raw-parity semantics and the DQ-corrected figure goes in the caveat.
 - **3 Oct ~17:45 IST: L1 bronze + silver + DQ DONE** (full data). Details in `docs/handoff/layer1_silver.md`.
   - Bronze: 31 tables, 68M rows, row counts match the README.
   - Silver: `data/silver/<t>.parquet` with source column names, proper types and a `dq_flags` array per row. Read it via `ingest/views.py::register_silver_views(con, raw_parity=False)`.
