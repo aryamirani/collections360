@@ -1,0 +1,42 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install Python 3.12 and dependencies
+        run: |
+          uv python install 3.12
+          uv sync --frozen
+
+      - name: Lint (advisory)
+        continue-on-error: true
+        run: uv run ruff check . --output-format=github
+
+      # The dataset (maple_data/) and built data (data/) are never committed, so data-dependent tests skip here.
+      - name: Governance blocker (no protected attributes or proxies in decisions / gold C360)
+        run: uv run pytest -q tests/test_governance.py tests/test_governance_views.py tests/test_governance_contract.py
+
+      - name: API tests
+        run: uv run pytest -q tests/test_api.py
+
+      - name: All tests
+        run: uv run pytest -q
