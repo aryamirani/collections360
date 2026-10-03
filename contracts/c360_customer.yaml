@@ -1,0 +1,808 @@
+# Data contract: gold.c360_customer (the golden Collections 360 customer)
+#
+# Hackathon deliverable S4: "Data contract (YAML or JSON) for your golden C360: owner, schema, quality rules,
+# allowed uses, refresh. Use DC-COLL-001 as a starting point."
+#
+# Structure follows DC-COLL-001 v1.0 (files/docs/data_contracts/DC-COLL-001_v1.0_EN.md: Owner, Refresh, Quality
+# rules, Allowed uses, Not allowed) and its reference_documents metadata (doc_id, doc_type, version,
+# effective_date, owner, section_ids, confidentiality, related_table), filled with our Round 1 design (page 6,
+# draft v0.1) and mapped to the real release columns. Sections:
+#   §1 owner, consumers, grain, refresh, retention, versioning, sources        (DC-COLL-001 §1 "Owner. Refresh.")
+#   §2 schema and quality rules Q1-Q10                                        (DC-COLL-001 §2 "Quality rules")
+#   §3 allowed and prohibited uses, access, support and change               (DC-COLL-001 §3 "Allowed uses / Not allowed")
+#
+# Machine-checked: tests/test_governance.py (no protected attribute or proxy, Q8) and `make contract-check`
+# (contracts/validate.py runs the Q-rule SQL against data/gold/c360_customer.parquet).
+
+contract_id: DC-COLL-360
+title: "Data Contract: gold.c360_customer (Collections 360 golden customer)"
+doc_type: data_contract
+language: EN
+version: 1.0.0
+status: active
+effective_date: '2026-10-04'
+based_on:
+  doc_id: DC-COLL-001
+  title: "Data Contract: contact_history"
+  version: '1.0'
+  effective_date: '2026-06-01'
+  owner: Collections Data Office
+section_ids: ['§1', '§2', '§3']
+confidentiality: confidential
+related_table: gold.c360_customer
+applies_to_products: [card, personal_loan, auto_loan, loc, mortgage, overdraft]
+applies_to_provinces: [ALL]
+changes_from_design:
+  - "vulnerability_flag and vulnerability_review_date removed (design p.6 had them as Restricted safeguard
+    fields). The organisers list vulnerability and accessibility as protected attributes, so they are not in
+    this product; the hardship safeguard uses financial-hardship signals only (PLAN.md §10)."
+  - "hardship_review_date replaces vulnerability_review_date as the review date carried with the hardship flag."
+  - "postal_code stays for servicing and matching but is decision_allowed=no: it contains the FSA, a planted
+    proxy for protected grounds. FSA, urban_rural, fsa_income_index and age are not in the product."
+  - "hardship_reason is not in the product: its values (separation, disability, illness, bereavement) are
+    proxies for family status and disability. hardship_flag / hardship_source / hardship_evidence_ref remain."
+
+# ------------------------------------------------------------------------------------------------ §1
+owners:
+  business_owner: Head of Collections Strategy
+  technical_owner: Collections Data Engineering (data-product team); build owner Arya Mirani (TooManyCooks)
+  data_steward: Collections Data Steward (owns the identity match-review queue)
+  compliance_contact: Collections Compliance (contract reviewed quarterly)
+  support_channel: '#c360-data-product'
+
+consumers:
+  - {name: Agent desktop (Streamlit app/), use: customer 360 panel with lineage and match confidence, role: agent}
+  - {name: NBA decisioning (Layer 4), use: guardrail inputs, model features, hardship safeguard, role: system}
+  - {name: Feature store (Layer 3), use: entity golden_customer_id; point-in-time features, role: system}
+  - {name: Insight / Q&A (Layer 2), use: aggregated analytics and certified metrics, role: analyst}
+  - {name: Strategy analytics, use: champion/challenger reporting, role: strategy_analyst}
+  - {name: Model risk and compliance, use: audit and replay, role: model_risk}
+
+dataset:
+  name: c360_customer
+  layer: gold
+  physical: data/gold/c360_customer.parquet
+  format: parquet (zstd)
+  grain: one row per golden_customer_id per as_of_date
+  primary_key: [golden_customer_id, as_of_date]
+  as_of_date: '2026-09-28'   # the release snapshot date is "today" for every as-of computation
+  expected_rows: about 1,000,000 people (from 1,020,000 CRM records plus product-system records)
+  classification: Confidential. Contains Direct PII and Restricted financial-hardship data. No protected attributes.
+
+refresh:
+  schedule: daily full build by 06:00 ET, after the source extracts land
+  source_extract_times_et:
+    customers (CRM): '02:00'
+    collections_cases (COLLX): '04:30'
+    contact_history: '05:00 (DC-COLL-001)'
+    external (bureau): monthly file, e.g. 2026-09-16 06:00
+  intraday_target: case, contact, promise-to-pay and payment fields every 15 minutes (production; demo is batch)
+  freshness_sla: as_of_date within 24 hours of the latest source extract_ts (Q5); agents see a "stale" badge otherwise
+  build_command: make gold   # Layer 1 dbt gold models; identity from `make identity`
+
+retention:
+  snapshots: 7 years of daily snapshots
+  pii_minimisation: masked in every role view except data_steward; see governance/roles.yaml
+  deletion: follows agent_notes.retention_until / recording_retention_until for linked unstructured data
+
+versioning:
+  scheme: SemVer
+  breaking_change_notice: 30 days to all consumers
+  breaking: removing or renaming a column, changing a type, grain or primary key, loosening a quality threshold
+  non_breaking: adding a nullable column, tightening a rule, adding a code to an enum with notice
+
+sources:
+  # The five source systems with no shared customer key (README "Customer keys"), plus derived inputs.
+  - {system: crm, table: customers, customer_key: crm_customer_id, note: "1.02M records for 1M people; survivorship base"}
+  - {system: cards, table: card_accounts, customer_key: src_customer_ref, note: "card-system customer number"}
+  - {system: lending, table: loan_accounts, customer_key: src_customer_ref, note: "borrower number; pad_source_account links to deposits"}
+  - {system: core, table: deposit_accounts, customer_key: src_customer_ref, note: "10-digit CIF, read as text (leading zeros)"}
+  - {system: core, table: external, customer_key: bank_subject_ref, note: "bureau pull, latest per customer (CIF)"}
+  - {system: core, table: bureau_history, customer_key: bank_subject_ref, note: "semi-annual score history (CIF)"}
+  - {system: collections, table: collections_cases, customer_key: coll_customer_ref, note: "CRM ID copied at case open"}
+  - {system: collections, table: promises_to_pay, customer_key: crm_customer_id}
+  - {system: collections, table: contact_history, customer_key: crm_customer_id, note: "use coalesce(channel_v2, channel) from 2026-09-26 (REL-0926)"}
+  - {system: derived, table: identity_crosswalk, customer_key: golden_customer_id, note: "Layer 1 identity resolution: exact links, Splink, constrained clusters, steward decisions"}
+  - {system: derived, table: text_insights, customer_key: crm_customer_id, note: "Layer 3 LLM extraction over agent_notes and call_transcripts (hardship evidence)"}
+
+identity_resolution:
+  description: >-
+    golden_customer_id is assigned by Layer 1 identity resolution (identity/). Exact links first
+    (national_id_hash, collections ref -> CRM, loan PAD account -> deposit holder), then Splink probabilistic
+    matching on name (with nicknames), DOB (with day/month swaps), phone, postal code, email and employer.
+    Pairs with p >= 0.95 auto-link unless a guard fires (given-name, DOB or national-ID conflict); 0.70-0.95
+    go to the data-steward queue. Joint holders become relationships, not merges. The oldest ID persists and
+    every change is logged in identity_crosswalk.
+  thresholds: {auto_link: 0.95, steward_min: 0.70}
+  crosswalk: data/identity/identity_crosswalk.parquet
+  steward_queue: data/identity/steward_queue.parquet
+  steward_decisions: data/identity/steward_decisions.parquet
+  precision_gate: auto-links must reach >= 99.5% precision on the evaluation pairs
+
+# ------------------------------------------------------------------------------------------------ §2
+# Column fields: name, type, nullable, primary_key, sensitivity (governance tag), decision_allowed
+# (yes | safeguard_only | no), identity_resolution (true = produced or depends on identity resolution),
+# sources (release table.column), survivorship, definition.
+schema:
+  columns:
+    # -- identity ---------------------------------------------------------------------------
+    - name: golden_customer_id
+      type: string
+      nullable: false
+      primary_key: true
+      sensitivity: none
+      decision_allowed: 'yes'
+      identity_resolution: true
+      sources: [identity_crosswalk.golden_customer_id]
+      definition: Stable person ID. The oldest linked ID persists; every merge/split is logged in the crosswalk.
+    - name: as_of_date
+      type: date
+      nullable: false
+      primary_key: true
+      sensitivity: none
+      decision_allowed: 'yes'
+      sources: []
+      definition: Business date of the snapshot (2026-09-28 for the release).
+    - name: source_keys
+      type: list<struct<system string, source_table string, source_key string, match_confidence decimal(4,3), match_rule string, linked_ts timestamp>>
+      nullable: false
+      sensitivity: none
+      decision_allowed: 'no'
+      identity_resolution: true
+      sources: [customers.crm_customer_id, card_accounts.src_customer_ref, loan_accounts.src_customer_ref,
+                deposit_accounts.src_customer_ref, external.bank_subject_ref, collections_cases.coll_customer_ref]
+      definition: Every linked source record - system (crm, cards, lending, core, collections), key, confidence, rule, time.
+    - name: crm_customer_ids
+      type: list<string>
+      nullable: false
+      sensitivity: none
+      decision_allowed: 'no'
+      identity_resolution: true
+      sources: [customers.crm_customer_id]
+      definition: All CRM records of this person (a person can have two CRM records).
+    - name: survivor_crm_customer_id
+      type: string
+      nullable: true
+      sensitivity: none
+      decision_allowed: 'no'
+      identity_resolution: true
+      sources: [customers.crm_customer_id, customers.last_profile_update_ts]
+      definition: CRM record whose profile values survived (most recent verified record).
+    - name: source_system_count
+      type: int
+      nullable: false
+      sensitivity: none
+      decision_allowed: 'yes'
+      identity_resolution: true
+      sources: [identity_crosswalk.system]
+      definition: Number of the five source systems linked to this person (1-5).
+    - name: min_match_confidence
+      type: decimal(4,3)
+      nullable: false
+      sensitivity: none
+      decision_allowed: 'no'
+      identity_resolution: true
+      sources: [identity_crosswalk.match_confidence]
+      definition: Lowest link confidence in the cluster (0-1). 1.000 for exact links and singletons.
+    - name: match_status
+      type: enum
+      enum: [singleton, exact_linked, auto_linked, steward_confirmed, pending_review]
+      nullable: false
+      sensitivity: none
+      decision_allowed: 'no'
+      identity_resolution: true
+      sources: [identity_crosswalk.match_rule, steward_decisions.decision]
+      definition: How the cluster was formed. pending_review = at least one link is in the steward queue.
+
+    # -- contact details (Direct PII, masked for agents) -----------------------------------------------
+    - name: full_name
+      type: string
+      nullable: true
+      sensitivity: Direct PII
+      decision_allowed: 'no'
+      identity_resolution: true
+      sources: [customers.first_name, customers.middle_name, customers.last_name, card_accounts.cardholder_name_raw,
+                loan_accounts.borrower_name_raw, deposit_accounts.holder_name_raw, external.subject_name_reported]
+      survivorship: most recent verified source (CRM first), standardised casing
+      definition: Survived legal name.
+    - name: date_of_birth
+      type: date
+      nullable: true
+      sensitivity: Direct PII
+      decision_allowed: 'no'
+      identity_resolution: true
+      sources: [customers.date_of_birth, customers.dob_raw, card_accounts.cardholder_dob_raw, loan_accounts.borrower_dob_raw,
+                deposit_accounts.holder_dob_raw, external.subject_dob_reported]
+      survivorship: CRM ISO date; raw formats parsed, day/month-swap ambiguity flagged in dq_issues
+      definition: Survived date of birth. Used for identity verification only; age is never derived into the product.
+    - name: primary_phone_e164
+      type: string
+      nullable: true
+      sensitivity: Direct PII
+      decision_allowed: 'no'
+      identity_resolution: true
+      sources: [customers.primary_phone_e164, customers.primary_phone_raw, card_accounts.cardholder_phone_raw,
+                loan_accounts.borrower_phone_raw, deposit_accounts.holder_phone_raw]
+      survivorship: CRM E.164; while min_match_confidence < 0.95, the delinquent account's own system wins
+      definition: Primary phone in E.164 (+1XXXXXXXXXX).
+    - name: primary_phone_type
+      type: enum
+      enum: [mobile, landline, voip]
+      nullable: true
+      sensitivity: none
+      decision_allowed: 'yes'
+      sources: [customers.primary_phone_type]
+      definition: Phone type; mobile needs consent_call_mobile and drives SMS eligibility.
+    - name: email
+      type: string
+      nullable: true
+      sensitivity: Direct PII
+      decision_allowed: 'no'
+      identity_resolution: true
+      sources: [customers.email]
+      survivorship: most recent verified (email_verified_flag) CRM record
+      definition: Servicing email.
+    - name: email_bounce_flag
+      type: boolean
+      nullable: true
+      sensitivity: none
+      decision_allowed: 'yes'
+      sources: [customers.email_bounce_flag]
+      definition: Hard bounce in the last 12 months (true on any linked CRM record).
+    - name: postal_code
+      type: string
+      nullable: true
+      sensitivity: Quasi-identifier
+      decision_allowed: 'no'
+      identity_resolution: true
+      sources: [customers.postal_code, card_accounts.cardholder_postal_raw, loan_accounts.borrower_postal_raw,
+                deposit_accounts.holder_postal_raw]
+      definition: Normalised postal code (A1A 1A1) for servicing and letters. Never a model feature (contains the FSA proxy).
+    - name: province_code
+      type: enum
+      enum: [AB, BC, MB, NB, NL, NS, NT, NU, ON, PE, QC, SK, YT]
+      nullable: true
+      sensitivity: Quasi-identifier
+      decision_allowed: 'yes'
+      sources: [customers.province_code, collections_cases.province_code]
+      definition: Province/territory. Drives provincial contact rules (guardrail input only).
+
+    # -- guardrail inputs -------------------------------------------------------------------------
+    - name: time_zone
+      type: string
+      nullable: true
+      sensitivity: none
+      decision_allowed: 'yes'
+      sources: [customers.time_zone]
+      definition: IANA time zone derived from province; input to permitted-hours rules.
+    - name: permitted_call_start_local
+      type: string
+      nullable: true
+      sensitivity: none
+      decision_allowed: 'yes'
+      sources: [customers.permitted_call_start_local]
+      definition: Earliest permitted call time under bank policy / province (HH:MM local).
+    - name: permitted_call_end_local
+      type: string
+      nullable: true
+      sensitivity: none
+      decision_allowed: 'yes'
+      sources: [customers.permitted_call_end_local]
+      definition: Latest permitted call time under bank policy / province (HH:MM local).
+    - name: sunday_contact_permitted
+      type: boolean
+      nullable: true
+      sensitivity: none
+      decision_allowed: 'yes'
+      sources: [customers.sunday_contact_permitted]
+      definition: Sunday contact allowed for the province.
+    - name: preferred_language
+      type: enum
+      enum: [EN, FR]
+      nullable: true
+      sensitivity: none
+      decision_allowed: 'yes'
+      sources: [customers.preferred_language, collections_cases.language_of_service]
+      definition: Language of service. French customers are served in French (routing only, not a risk input).
+    - name: preferred_channel
+      type: enum
+      nullable: true
+      sensitivity: none
+      decision_allowed: 'yes'
+      sources: [customers.preferred_channel]
+      definition: Channel the customer stated as preferred.
+    - name: preferred_contact_window_start
+      type: string
+      nullable: true
+      sensitivity: none
+      decision_allowed: 'yes'
+      sources: [customers.preferred_contact_window_start]
+      definition: Customer-stated earliest contact time (HH:MM local).
+    - name: preferred_contact_window_end
+      type: string
+      nullable: true
+      sensitivity: none
+      decision_allowed: 'yes'
+      sources: [customers.preferred_contact_window_end]
+      definition: Customer-stated latest contact time (HH:MM local).
+    - name: consent_call
+      type: boolean
+      nullable: false
+      sensitivity: none
+      decision_allowed: 'yes'
+      sources: [customers.consent_call]
+      survivorship: most restrictive (logical AND across linked CRM records; null counts as false)
+      definition: Consent to servicing/collections calls on the primary phone.
+    - name: consent_call_mobile
+      type: boolean
+      nullable: false
+      sensitivity: none
+      decision_allowed: 'yes'
+      sources: [customers.consent_call_mobile]
+      survivorship: most restrictive
+      definition: Consent to call the mobile number specifically.
+    - name: consent_autodialer
+      type: boolean
+      nullable: false
+      sensitivity: none
+      decision_allowed: 'yes'
+      sources: [customers.consent_autodialer]
+      survivorship: most restrictive
+      definition: Consent to automated/predictive dialling (CRTC rules).
+    - name: consent_sms
+      type: boolean
+      nullable: false
+      sensitivity: none
+      decision_allowed: 'yes'
+      sources: [customers.consent_sms]
+      survivorship: most restrictive
+      definition: Consent to servicing SMS.
+    - name: consent_email
+      type: boolean
+      nullable: false
+      sensitivity: none
+      decision_allowed: 'yes'
+      sources: [customers.consent_email]
+      survivorship: most restrictive
+      definition: Consent to servicing email. casl_express_consent_email is deliberately NOT used (marketing only).
+    - name: consent_push
+      type: boolean
+      nullable: false
+      sensitivity: none
+      decision_allowed: 'yes'
+      sources: [customers.consent_push, customers.app_push_enabled]
+      survivorship: most restrictive
+      definition: Consent to app push notifications (and push enabled).
+    - name: consent_letter
+      type: boolean
+      nullable: false
+      sensitivity: none
+      decision_allowed: 'yes'
+      sources: [customers.consent_letter]
+      survivorship: most restrictive
+      definition: Letters permitted (false only under a cease order).
+    - name: voicemail_permitted
+      type: boolean
+      nullable: false
+      sensitivity: none
+      decision_allowed: 'yes'
+      sources: [customers.voicemail_permitted]
+      survivorship: most restrictive
+      definition: Agent may leave a voicemail (never with debt details).
+    - name: contact_at_work_permitted
+      type: boolean
+      nullable: false
+      sensitivity: none
+      decision_allowed: 'yes'
+      sources: [customers.contact_at_work_permitted]
+      survivorship: most restrictive
+      definition: Customer allows contact at work.
+    - name: third_party_authorised_flag
+      type: boolean
+      nullable: false
+      sensitivity: none
+      decision_allowed: 'yes'
+      sources: [customers.third_party_authorised_flag, customers.power_of_attorney_flag]
+      definition: A third party (or POA) may discuss the account. The relationship itself is not carried (proxy).
+    - name: contact_restrictions
+      type: list<enum>
+      enum: [cease, internal_do_not_call, insolvency_stay, deceased, representative_only, dispute_hold, fraud_review]
+      nullable: false
+      sensitivity: none
+      decision_allowed: 'yes'
+      sources: [customers.cease_communication_flag, collections_cases.cease_contact_flag, customers.internal_do_not_call_flag,
+                customers.bankruptcy_flag, customers.consumer_proposal_flag, collections_cases.insolvency_hold_flag,
+                external.bankruptcy_on_file_flag, external.consumer_proposal_on_file_flag, customers.deceased_flag,
+                collections_cases.deceased_hold_flag, external.deceased_indicator, customers.credit_counselling_agency_flag,
+                customers.legal_representative_flag, collections_cases.third_party_rep_flag, collections_cases.dispute_flag,
+                collections_cases.dispute_status, customers.fraud_victim_flag]
+      survivorship: union across every linked record (any flag anywhere applies)
+      definition: >-
+        Active contact restrictions. national_dncl_flag is deliberately not mapped: the National DNCL applies
+        to telemarketing, not collections (benchmark BQ-005).
+    - name: contact_cap_7d
+      type: int
+      nullable: true
+      sensitivity: none
+      decision_allowed: 'yes'
+      sources: [collections_cases.contact_cap_7d]
+      definition: Max outbound attempts allowed per rolling 7 days for the open case (POL-COLL-001 §5.2).
+    - name: contacts_last_7d
+      type: int
+      nullable: true
+      sensitivity: none
+      decision_allowed: 'yes'
+      sources: [contact_history.contact_ts_local, contact_history.direction, collections_cases.contacts_last_7d]
+      definition: Outbound attempts in the 7 days to as_of_date across all linked cases.
+
+    # -- exposure and delinquency ---------------------------------------------------------------------
+    - name: products_held
+      type: list<string>
+      nullable: false
+      sensitivity: none
+      decision_allowed: 'yes'
+      identity_resolution: true
+      sources: [card_accounts.product_code, loan_accounts.product_type, deposit_accounts.product_type,
+                card_accounts.account_status, loan_accounts.principal_balance, deposit_accounts.account_status]
+      definition: Active product families across all linked accounts (card, personal_loan, auto_loan, loc, mortgage, chequing, savings, ...).
+    - name: account_count
+      type: int
+      nullable: false
+      sensitivity: none
+      decision_allowed: 'yes'
+      identity_resolution: true
+      sources: [card_accounts.card_account_id, loan_accounts.loan_id, deposit_accounts.deposit_account_id]
+      definition: Active accounts linked to the person.
+    - name: total_exposure_cad
+      type: decimal(14,2)
+      nullable: false
+      sensitivity: none
+      decision_allowed: 'yes'
+      identity_resolution: true
+      sources: [card_accounts.current_balance, loan_accounts.total_outstanding, deposit_accounts.available_balance, deposit_accounts.overdraft_limit]
+      definition: Outstanding credit (card balance, loan total_outstanding, overdraft drawn) summed across all linked accounts at the latest snapshot, CAD.
+    - name: total_overdue_cad
+      type: decimal(14,2)
+      nullable: false
+      sensitivity: none
+      decision_allowed: 'yes'
+      identity_resolution: true
+      sources: [card_accounts.past_due_amount, loan_accounts.past_due_amount, collections_cases.total_overdue]
+      definition: Past-due amount summed across all linked credit accounts, CAD.
+    - name: worst_dpd
+      type: int
+      nullable: true
+      sensitivity: none
+      decision_allowed: 'yes'
+      identity_resolution: true
+      sources: [card_accounts.dpd, loan_accounts.dpd, deposit_accounts.overdraft_dpd]
+      definition: Max days past due across linked credit accounts and overdrafts at the latest snapshot (>= 0).
+    - name: worst_dpd_bucket
+      type: enum
+      enum: [current, 1-30, 31-60, 61-90, 91-120, 121-150, 151-180, 180+]
+      nullable: true
+      sensitivity: none
+      decision_allowed: 'yes'
+      identity_resolution: true
+      sources: [card_accounts.dpd, loan_accounts.dpd, deposit_accounts.overdraft_dpd]
+      definition: Bucket recomputed from worst_dpd (source dpd_bucket disagrees with dpd in about 4% of rows; never copied).
+
+    # -- collections state ---------------------------------------------------------------------------
+    - name: open_case_id
+      type: string
+      nullable: true
+      sensitivity: none
+      decision_allowed: 'yes'
+      identity_resolution: true
+      sources: [collections_cases.case_id, collections_cases.case_status, collections_cases.coll_customer_ref]
+      definition: Open collections case (case_status = open) for any of the person's CRM IDs; the worst one if several.
+    - name: open_case_count
+      type: int
+      nullable: false
+      sensitivity: none
+      decision_allowed: 'yes'
+      identity_resolution: true
+      sources: [collections_cases.case_id, collections_cases.case_status]
+      definition: Open collections cases across the person's CRM IDs.
+    - name: open_ptp_amount
+      type: decimal(10,2)
+      nullable: true
+      sensitivity: none
+      decision_allowed: 'yes'
+      sources: [collections_cases.current_ptp_amount, promises_to_pay.ptp_amount]
+      definition: Amount of the open promise to pay, CAD.
+    - name: open_ptp_due_date
+      type: date
+      nullable: true
+      sensitivity: none
+      decision_allowed: 'yes'
+      sources: [collections_cases.current_ptp_due_date, promises_to_pay.ptp_due_date]
+      definition: Due date of the open promise to pay.
+    - name: broken_ptp_90d
+      type: int
+      nullable: false
+      sensitivity: none
+      decision_allowed: 'yes'
+      identity_resolution: true
+      sources: [promises_to_pay.ptp_status, promises_to_pay.ptp_due_date]
+      definition: Promises broken with a due date in the 90 days to as_of_date.
+    - name: last_rpc_ts
+      type: timestamp
+      nullable: true
+      sensitivity: none
+      decision_allowed: 'yes'
+      identity_resolution: true
+      sources: [contact_history.contact_ts_local, contact_history.rpc_flag, collections_cases.last_rpc_ts]
+      definition: Last right-party contact (customer local time).
+    - name: last_contact_channel
+      type: enum
+      nullable: true
+      sensitivity: none
+      decision_allowed: 'yes'
+      sources: [contact_history.channel_v2, contact_history.channel]
+      definition: Channel of the latest contact attempt, coalesce(channel_v2, channel) (renamed on 2026-09-26, REL-0926).
+
+    # -- cash flow and bureau ----------------------------------------------------------------------
+    - name: payroll_delay_days
+      type: int
+      nullable: true
+      sensitivity: none
+      decision_allowed: 'yes'
+      identity_resolution: true
+      sources: [deposit_accounts.payroll_delay_days]
+      definition: Days since the expected payroll with no payroll credit (max across linked deposit accounts).
+    - name: nsf_count_mtd
+      type: int
+      nullable: true
+      sensitivity: none
+      decision_allowed: 'yes'
+      identity_resolution: true
+      sources: [deposit_accounts.nsf_count_mtd]
+      definition: Returned items this month across linked deposit accounts.
+    - name: bureau_risk_score
+      type: int
+      nullable: true
+      sensitivity: none
+      decision_allowed: 'yes'
+      identity_resolution: true
+      sources: [external.risk_score]
+      definition: Latest bureau risk score (model range 300-900). Out-of-range values are nulled and flagged (Q7).
+    - name: bureau_risk_score_model
+      type: string
+      nullable: true
+      sensitivity: none
+      decision_allowed: 'no'
+      sources: [external.risk_score_model]
+      definition: Score model id of bureau_risk_score.
+    - name: bureau_pull_date
+      type: date
+      nullable: true
+      sensitivity: none
+      decision_allowed: 'yes'
+      sources: [external.pull_date]
+      definition: Date of the latest bureau pull.
+    - name: bureau_score_delta_6m
+      type: int
+      nullable: true
+      sensitivity: none
+      decision_allowed: 'yes'
+      identity_resolution: true
+      sources: [bureau_history.risk_score, bureau_history.pull_date]
+      definition: Change in bureau_history.risk_score (range 300-850) between the last two semi-annual pulls.
+
+    # -- financial hardship (Restricted, safeguard only) ---------------------------------------
+    - name: hardship_flag
+      type: boolean
+      nullable: false
+      sensitivity: Restricted
+      decision_allowed: safeguard_only
+      identity_resolution: true
+      sources: [collections_cases.hardship_flag, card_accounts.hardship_program_flag, loan_accounts.hardship_program_flag,
+                contact_history.hardship_mentioned_flag, text_insights.hardship_flag]
+      survivorship: true if any linked source flags hardship (most protective)
+      definition: Financial hardship recorded or detected. Can only lower collection pressure, never raise it.
+    - name: hardship_source
+      type: enum
+      enum: [agent_coded, customer_form, model, llm_flag]
+      nullable: true
+      sensitivity: Restricted
+      decision_allowed: safeguard_only
+      sources: [collections_cases.hardship_source, text_insights.source]
+      definition: Where the hardship flag came from (llm_flag = Layer 3 text extraction with an evidence quote).
+    - name: hardship_evidence_ref
+      type: string
+      nullable: true
+      sensitivity: Restricted
+      decision_allowed: safeguard_only
+      sources: [text_insights.evidence_ref, agent_notes.note_id, call_transcripts.transcript_id]
+      definition: Note or transcript id (and span) holding the evidence quote shown on the NBA card.
+    - name: hardship_program_active
+      type: boolean
+      nullable: false
+      sensitivity: Restricted
+      decision_allowed: safeguard_only
+      identity_resolution: true
+      sources: [card_accounts.hardship_program_flag, loan_accounts.hardship_program_flag, collections_cases.hardship_plan_type,
+                collections_cases.hardship_plan_end]
+      definition: On an active hardship programme or plan on any linked account.
+    - name: hardship_review_date
+      type: date
+      nullable: true
+      sensitivity: Restricted
+      decision_allowed: safeguard_only
+      sources: [collections_cases.hardship_plan_end, card_accounts.hardship_end_date, loan_accounts.hardship_end_date]
+      definition: When the hardship flag must be re-reviewed (plan end, else flag date + 90 days).
+
+    # -- lineage and quality ---------------------------------------------------------------------
+    - name: field_lineage
+      type: map<string, struct<source_table string, source_column string, source_key string, source_extract_ts timestamp>>
+      nullable: false
+      sensitivity: none
+      decision_allowed: 'no'
+      identity_resolution: true
+      sources: [customers.extract_ts, collections_cases.extract_ts, contact_history.extract_ts, external.file_received_ts]
+      definition: For each surviving field, the source record it came from and that source's extract time.
+    - name: dq_status
+      type: enum
+      enum: [pass, warn, quarantined]
+      nullable: false
+      sensitivity: none
+      decision_allowed: 'no'
+      sources: []
+      definition: Worst quality outcome for the row (Q1-Q8). Quarantined rows are kept in quarantine.c360_customer, not dropped.
+    - name: dq_issues
+      type: list<string>
+      nullable: false
+      sensitivity: none
+      decision_allowed: 'no'
+      sources: []
+      definition: Ids of the quality checks the row failed or was repaired by (e.g. Q3_recomputed, Q6_phone, Q7_bureau_range).
+    - name: built_ts
+      type: timestamp
+      nullable: false
+      sensitivity: none
+      decision_allowed: 'no'
+      sources: []
+      definition: When the row was built (pipeline run time, UTC).
+
+quality_rules:
+  # DC-COLL-001 style: rule, check, threshold, action. `sql` returns the number of failing rows against
+  # {table} = read_parquet('data/gold/c360_customer.parquet'); contracts/validate.py runs them.
+  - id: Q1
+    name: Unique golden ID
+    check: golden_customer_id unique per as_of_date
+    sql: "SELECT count(*) - count(DISTINCT (golden_customer_id, as_of_date)) FROM {table}"
+    threshold: 100%
+    action: block release
+    severity: blocker
+    enforced_by: [dbt test (gold), contracts/validate.py]
+  - id: Q2
+    name: Complete linkage
+    check: every active source account key maps to exactly one golden_customer_id
+    sql: "SELECT count(*) FROM (SELECT s.source_key FROM {table}, UNNEST(source_keys) AS u(s) GROUP BY s.system, s.source_key HAVING count(DISTINCT golden_customer_id) > 1)"
+    threshold: '>= 99.5% (keys mapping to 0 or >1 golden IDs <= 0.5%)'
+    action: quarantine and report the rest
+    severity: high
+    enforced_by: [identity/evaluate, contracts/validate.py]
+  - id: Q3
+    name: Bucket consistency
+    check: worst_dpd_bucket matches the bucket derived from worst_dpd; worst_dpd >= 0
+    sql: >-
+      SELECT count(*) FROM {table} WHERE worst_dpd < 0 OR worst_dpd_bucket IS DISTINCT FROM CASE
+      WHEN worst_dpd IS NULL THEN NULL WHEN worst_dpd = 0 THEN 'current' WHEN worst_dpd <= 30 THEN '1-30'
+      WHEN worst_dpd <= 60 THEN '31-60' WHEN worst_dpd <= 90 THEN '61-90' WHEN worst_dpd <= 120 THEN '91-120'
+      WHEN worst_dpd <= 150 THEN '121-150' WHEN worst_dpd <= 180 THEN '151-180' ELSE '180+' END
+    threshold: 100%
+    action: recompute and log (dq_issues Q3_recomputed)
+    severity: high
+    enforced_by: [dbt test (gold), contracts/validate.py]
+  - id: Q4
+    name: Most restrictive protection
+    check: >-
+      any cease, insolvency stay, deceased or do-not-call flag on a linked source record appears in
+      contact_restrictions, and consents are the most restrictive value across linked CRM records
+    sql: >-
+      SELECT count(*) FROM {table} WHERE list_contains(contact_restrictions, 'cease') AND (consent_call OR consent_sms
+      OR consent_email OR consent_push)
+    threshold: 100%
+    action: block release
+    severity: blocker
+    enforced_by: [dbt test (gold, joins back to sources), contracts/validate.py (internal consistency)]
+  - id: Q5
+    name: Freshness
+    check: as_of_date within 24h of the latest source extract_ts
+    sql: "SELECT count(*) FROM {table} WHERE as_of_date < DATE '2026-09-28' - INTERVAL 1 DAY"
+    threshold: 24 hours
+    action: alert owner; agents see a "stale" badge
+    severity: medium
+    enforced_by: [contracts/validate.py, app/ freshness badge]
+  - id: Q6
+    name: Validity
+    check: E.164 phone; postal code A1A 1A1; age from date_of_birth in 18-110; confidence in [0,1]; amounts >= 0
+    sql: >-
+      SELECT count(*) FROM {table} WHERE (primary_phone_e164 IS NOT NULL AND NOT regexp_full_match(primary_phone_e164, '\+1[0-9]{10}'))
+      OR (postal_code IS NOT NULL AND NOT regexp_full_match(postal_code, '[A-Z][0-9][A-Z] [0-9][A-Z][0-9]'))
+      OR (date_of_birth IS NOT NULL AND date_diff('year', date_of_birth, as_of_date) NOT BETWEEN 18 AND 110)
+      OR min_match_confidence NOT BETWEEN 0 AND 1 OR total_exposure_cad < 0 OR total_overdue_cad < 0
+    threshold: '>= 99%'
+    action: null and flag failing fields (dq_issues Q6_<field>)
+    severity: medium
+    enforced_by: [dbt test (gold), contracts/validate.py]
+  - id: Q7
+    name: Bureau score range
+    check: >-
+      bureau_risk_score within its model's range (dictionary: external.risk_score 300-900;
+      bureau_history.risk_score 300-850)
+    sql: "SELECT count(*) FROM {table} WHERE bureau_risk_score NOT BETWEEN 300 AND 900"
+    threshold: 100%
+    action: out-of-range set to null and flagged (dq_issues Q7_bureau_range)
+    severity: medium
+    enforced_by: [dbt test (gold), contracts/validate.py]
+  - id: Q8
+    name: No protected attributes
+    check: >-
+      schema test: no column tagged Protected attribute or proxy (governance/column_tags.yaml), by name,
+      declared tag or lineage. Vulnerability and accessibility are never in this product.
+    sql: null
+    threshold: 100%
+    action: CI fails the build
+    severity: blocker
+    enforced_by: [tests/test_governance.py]
+  - id: Q9
+    name: Referential integrity (as DC-COLL-001)
+    check: open_case_id must exist in collections_cases with case_status = open (orphans < 1%)
+    sql: null   # needs collections_cases; checked by the gold dbt test
+    threshold: orphans < 1%
+    action: alert owner
+    severity: medium
+    enforced_by: [dbt test (gold)]
+  - id: Q10
+    name: Code lists (as DC-COLL-001)
+    check: contact_restrictions, worst_dpd_bucket, match_status and hardship_source values are in the published code lists above
+    sql: >-
+      SELECT count(*) FROM {table} WHERE match_status NOT IN ('singleton','exact_linked','auto_linked','steward_confirmed','pending_review')
+      OR (hardship_source IS NOT NULL AND hardship_source NOT IN ('agent_coded','customer_form','model','llm_flag'))
+    threshold: 100%
+    action: quarantine row
+    severity: medium
+    enforced_by: [contracts/validate.py]
+
+# ------------------------------------------------------------------------------------------------ §3
+allowed_uses:
+  - Collections servicing and the agent desktop (own queue, masked PII)
+  - Training and scoring of collections decision models (NBA), using only decision_allowed = yes columns
+  - The hardship safeguard, using safeguard_only columns, which can only lower pressure
+  - Aggregated analytics and certified metrics via Layer 2 (aggregates only, groups of 10 or more)
+  - Hardship identification and customer-protection reporting
+  - Regulatory and audit reporting, decision replay
+
+prohibited_uses:
+  - Marketing or cross-sell (purpose limitation; CASL). Same rule as DC-COLL-001 ("Not allowed - marketing").
+  - Credit adjudication or pricing
+  - Any decision using protected attributes or their proxies (gender, marital status, citizenship, household,
+    newcomer, accessibility, vulnerability, accent, age, FSA geography, child-benefit deposits, voice features)
+  - Using hardship flags to increase collection pressure, or as a risk input
+  - Using vulnerability or accessibility information anywhere in the decision path
+  - Bulk export of PII; export outside approved platforms; third-party sharing
+
+access:
+  policy: governance/roles.yaml (per-role secure views generated by governance/views.py)
+  roles:
+    agent: own queue only; Direct PII masked; Restricted hardship fields visible for their cases
+    team_lead: own team; Direct PII masked
+    supervisor: all cases; Direct PII masked
+    analyst: aggregates only; Direct PII and quasi-identifiers dropped except province_code
+    strategy_analyst: as analyst, plus champion/challenger results
+    model_risk: read-only audit; no Direct PII; protected attributes only in the separate fairness product
+    data_steward: identity fields unmasked for match review; no hardship data
+  protected_attributes: >-
+    Not in this product. They live only in a separately restricted fairness-testing product read by
+    model_risk for offline Fairlearn tests.
+
+support_and_change:
+  incidents: owners and all consumers notified within 4 business hours
+  contract_tests: run in CI on every pipeline change (tests/test_governance.py, make contract-check)
+  schema_changes: SemVer, 30 days' notice for breaking changes
+  review: quarterly with Compliance
+  regulation_to_confirm: [PIPEDA purpose limits, Quebec Law 25 (automated decisions, human review), CRTC autodialer rules,
+                          OSFI E-23 model risk]

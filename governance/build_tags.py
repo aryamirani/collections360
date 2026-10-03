@@ -274,9 +274,7 @@ def build() -> dict:
             reasons.append(f"proxy: {why}")
 
         # decision_allowed default
-        if tag == "Protected attribute" or entry.get("proxy"):
-            decision = "no"
-        elif tag == "Direct PII":
+        if tag == "Protected attribute" or entry.get("proxy") or tag == "Direct PII":
             decision = "no"
         elif tag == "Quasi-identifier":
             decision = "yes" if key in QUASI_DECISION_YES else "no"

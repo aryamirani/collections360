@@ -36,9 +36,9 @@ _BLOCKED_NAME_RE = re.compile(
     r"gender|marital|citizenship|household|dependant|newcomer|accessib|vulnerab|accent|"
     r"child_benefit|ccb_|age_band|customer_age|age_years|^age$|fsa_income|urban_rural|^fsa$|_fsa$|"
     r"pitch_|voice_feature|speaking_rate|salutation",
-    re.I,
+    re.IGNORECASE,
 )
-_PII_NAME_RE = re.compile(r"(^|_)(first_name|last_name|full_name|phone|email|address_line|date_of_birth|dob)(_|$)", re.I)
+_PII_NAME_RE = re.compile(r"(^|_)(first_name|last_name|full_name|phone|email|address_line|date_of_birth|dob)(_|$)", re.IGNORECASE)
 
 GOLD_CONTRACTS = {"c360_customer": "c360_customer.yaml"}
 
@@ -123,8 +123,7 @@ def contract_columns(table: str) -> dict[str, dict]:
 def _strip_layer_prefix(table: str) -> str:
     t = table.split(".")[-1]
     for prefix in ("silver_", "stg_", "bronze_", "gold_", "v_"):
-        if t.startswith(prefix):
-            t = t[len(prefix):]
+        t = t.removeprefix(prefix)
     return t
 
 

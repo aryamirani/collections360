@@ -21,9 +21,9 @@ from __future__ import annotations
 
 import argparse
 import re
+from collections.abc import Iterable
 from functools import lru_cache
 from pathlib import Path
-from typing import Iterable
 
 import duckdb
 import yaml
@@ -83,7 +83,7 @@ def qliteral(value) -> str:
 
 def mask_kind(column: str) -> str:
     for rule in load_roles().get("masking", []):
-        if re.search(rule["pattern"], column, re.I):
+        if re.search(rule["pattern"], column, re.IGNORECASE):
             return rule["kind"]
     return "redact"
 
