@@ -16,7 +16,7 @@ Read `HANDOFF.md` and `PLAN.md` first. This file is the contract between the glu
 | FastAPI | `api/main.py` (+ `services.py`, `decision_log.py`, `nba_provider.py`) | done; `/nba` is a **placeholder for Shardul** |
 | Streamlit shell | `app/Home.py`, `app/pages/1..6_*.py`, `app/common.py`, `app/components.py` | done; NBA / plan / supervisor / fairness areas are placeholders |
 | Makefile | `Makefile` | done (`make help`) |
-| CI | `.github/workflows/ci.yml` | done: uv sync, ruff (advisory), governance blocker, API tests, all tests |
+| CI | `.github/workflows/ci.yml` | done: uv sync, ruff (advisory), governance blocker + API tests (blocking), all tests (advisory: `tests/test_insight_validator.py` needs `schema.json`, which CI does not have; it should skip without `maple_data/`, then make the step blocking) |
 
 ## 2. Commands
 
