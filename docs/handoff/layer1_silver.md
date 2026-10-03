@@ -91,6 +91,28 @@ The organisers' dev gold answers were computed on **raw** rows with the source c
 3. **Buckets.** `current_bucket` / `dpd_bucket` keep the **source** values, so BQ-035 on silver equals gold (33,639 / 25,389 / ...). The recomputed bucket for open cases gives round numbers: 1-30 = 35,000, 31-60 = 25,000, 61-90 = 16,000, 91-120 = 10,000, 121-150 = 6,000, 151-180 = 4,000. That is good evidence that the recomputed bucket is the true one. The trap note says "a strong answer recomputes", so consider giving both.
 - Unchanged vs gold: BQ-004 (avg DPD by queue) and BQ-012 (card delinquency) are identical on silver.
 
+## Drift and anomaly monitor (`dq/drift.py`)
+
+```bash
+uv run python -m dq.drift                              # ~30 s, all tables -> data/dq/drift.parquet + docs/drift_report.md
+uv run python -m dq.drift --tables contact_history --no-report
+```
+
+Reads the silver Parquet only (DuckDB 2 GB / 3 threads; PSI and the anomaly statistics are written in `drift.py`, no extra dependencies). One row per check in `data/dq/drift.parquet`: `check_type` (`row_count`, `null_rate`, `psi`, `schema`, `anomaly_day`, `anomaly_episode`), table, column, metric, window, reference / current value, change, score (PSI or |z|), `status` (ok / watch / alert), first / last day, `explained_by` (candidate ops events or stat holiday) and a note. `docs/drift_report.md` renders it.
+
+- **Periods.** Daily tables (`contact_history`, `collections_cases`, `promises_to_pay`, `transactions`): 2026-09-01..09-28 against 2026-06-01..08-31. `account_monthly_snapshot`: the latest quarter-end (2026-06-30) against the previous one. `card_accounts` keeps one row per account, so it compares origination vintages (last 3 months vs the 3 before). Cohort tables (`collections_cases`, `promises_to_pay`, `card_accounts`) monitor intake attributes only (the `only=` list in `SPECS`), because outcome and time-since-open columns are empty by design for young cohorts and would only measure seasoning.
+- **Row count / null rate / PSI.** Rows per day (watch 20%, alert 50%); null share per column (watch 1 pp, alert 5 pp, plus the day the shift starts); PSI over categories or reference deciles (watch 0.10, alert 0.25). Columns that move together are grouped in the report.
+- **Schema drift.** A column with values in only one of the two periods is reported as appeared / disappeared, with its first / last non-null date.
+- **Daily anomalies.** Counts use a seasonal-naive baseline (median of the same weekday over the previous 4 weeks), so the weekly cycle and the strong growth in volume are not flagged; rates use a binomial z-score with the reference's over-dispersion, daily and trailing 7 days. Flag = robust |z| >= 4 and a deviation of at least 25%. Flagged days are merged into episodes and matched to `ops_events` (causal window: event start - 1 day to end + 14 days; acute incidents before long-running events, tables the event lists first, then the closest in time) and to stat holidays. The snapshot day is dropped when it holds less than half the usual volume (contact_history stops at 06:56 on 28 Sep).
+- **Known events, as flagged on the full data** (3 Oct run):
+  - **INC-0923** (dialer): `call contacts` -50% on 23-24 Sep (peak |z| 13.5), total contacts -31% on 24 Sep.
+  - **REL-0926** (`channel` -> `channel_v2`): `contact_history.channel_v2` appears on 26 Sep (7.1% of September rows), `channel_src` goes from 0% to 4.4% null from the same day, and 21 other columns (`script_id`, `disclosure_version`, `agent_id`, ...) get a null-share shift that starts on 26-27 Sep.
+  - **INC-0914** (app outage, late fees in error): dispute rate +139% on 20 Sep (z 7.3) and +30% over the trailing week (z 9.3), complaint rate +29%, a new `ops_incident_id` column from 14 Sep, and transactions +42% on 15 Sep (payments posted a day late).
+  - Not visible in the monitored tables: POL-0301, DFI-0812 (`external`), ECO-0715 (the hardship-mention rate is up 59% over the week to 27 Sep, but that episode is attributed to the closer acute event).
+  - Other findings: contact volume +104% per day against Jun-Aug (real growth, not a fault), strategy_code mix shift in `contact_history` (PSI 0.26), `transactions.benefit_type` PSI, and promises created +58% on 10-22 Sep with no candidate event.
+- **Limits.** The attribution to an event is by timing and table, not causal proof. `external` / `bureau_history` (DFI-0812) and `deposit_accounts` are not monitored yet: add a `Spec` to `SPECS`. A volume trend that accelerates faster than the reference period is flagged as an episode (promises created).
+- **Tests:** `tests/test_dq_drift.py` (PSI known values and symmetry, anomaly statistics on synthetic series, event matching, and the three known events on the real contact_history, skipped if silver is absent).
+
 ## Known gaps / next steps
 
 - Gold tables (`c360_customer`, `case_360`, `contact_events`) are built in the same dbt project: see `docs/handoff/layer1_gold.md`.
