@@ -27,7 +27,7 @@ make api                 # FastAPI on :8000 (/docs)
   | `data/silver` (31 tables) | **built locally** from raw by `make bronze silver`. Not published: 3 GB is too slow to upload from our network | ~10 min |
   | `data/cache/insight` (Layer 2) | built locally by `make insight-cache` | ~1 min |
 
-- **Your local silver matches Arya's exactly.** It is built only from the raw files and fixed rules: the one de-duplication breaks ties on the unique `contact_id`, exact duplicates are identical rows, and nothing uses the clock or randomness. Only metadata columns like `_extract_ts` differ.
+- **Your local silver should match Arya's.** It is built only from the raw files and fixed rules: the one de-duplication breaks ties on the unique `contact_id`, exact duplicates are identical rows, and the silver code uses no clock or randomness. Only metadata columns like `_extract_ts` differ. *This was checked by reading the code, not yet by a side-by-side rebuild. Quick check: `make test` and `make contract-check` should pass, and silver row counts should match `docs/handoff/layer1_silver.md`.*
 - If the release isn't reachable, `make bootstrap` falls back to `make rebuild`: everything from raw (~25 min), including identity resolution (Splink, seeded).
   - The only expected difference after a full rebuild is the identity `linked_at` timestamp.
   - Rebuilding identity yourself can in principle move a borderline match, because of floating-point order in multithreaded runs. Prefer the published identity/gold so everyone shares the same `golden_customer_id`s.
