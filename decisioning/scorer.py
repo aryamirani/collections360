@@ -214,9 +214,10 @@ def shap_reasons_for(ctx: dict, action: str, window, k: int = 3) -> list[ReasonC
 
 def scores_for(ctx: dict, chosen, scored: list) -> dict[str, float]:
     out: dict[str, float] = {}
-    pc = p_cure(ctx)
+    days = _num(ctx.get("days_in_collections"), None)
+    pc = p_cure(ctx) if days is not None and days <= 30 else None  # the label is a cure within 30 days of open
     if pc is not None:
-        out["p_cure"] = round(pc, 4)
+        out["p_cure_30d"] = round(pc, 4)
     if chosen.p_success is not None:
         out["p_response"] = chosen.p_success
     calls = [s.p_success for s in scored if ACTIONS[s.action].channel == "call" and s.p_success is not None]

@@ -45,11 +45,12 @@ else:
 if real and len(plan):
     held = plan["approval_status"].eq("held_until_team_lead")
     c = st.columns(5)
-    c[0].metric("Open cases planned", f"{len(plan):,}")
-    c[1].metric("Calls (agents act on the card)", int(plan["planned_channel"].eq("call").sum()))
-    c[2].metric("Messages held for you", int(held.sum()))
-    c[3].metric("Awaiting supervisor", int(plan["approval_status"].eq("awaiting_supervisor").sum()))
-    c[4].metric("Expected recovery net of cost", f"${plan['expected_value_cad'].fillna(0).clip(lower=0).sum():,.0f}")
+    c[0].metric("Cases", f"{len(plan):,}")
+    c[1].metric("Calls", int(plan["planned_channel"].eq("call").sum()), help="agents act on each call on the NBA card")
+    c[2].metric("Held for you", int(held.sum()), help="SMS / email / push / letters waiting for your approval")
+    c[3].metric("Supervisor", int(plan["approval_status"].eq("awaiting_supervisor").sum()))
+    c[4].metric("Value", f"${plan['expected_value_cad'].fillna(0).clip(lower=0).sum():,.0f}",
+                help="expected recovery net of contact cost (models)")
     st.caption("Ranked by expected value under today's channel capacity and the team's agent shifts (greedy). "
                "Cases over capacity fall back to their next allowed action or are deferred. Hardship cases only "
                "get supportive options, and routing (representative, dispute, stop contact) needs no contact.")

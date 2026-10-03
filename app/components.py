@@ -99,6 +99,11 @@ def render_c360(v: dict) -> None:
                    "and never used in decisions.")
 
 
+def _md(text: str) -> str:
+    """Escape dollar signs so Streamlit markdown does not read amounts as LaTeX."""
+    return str(text).replace("$", "\\$")
+
+
 def render_nba(nba: NBAResponse) -> None:
     if nba.is_placeholder:
         placeholder("Layer 4, Shardul", "fixture recommendation. The real one comes from "
@@ -121,7 +126,7 @@ def render_nba(nba: NBAResponse) -> None:
     if nba.reasons:
         st.markdown("**Why**")
         for r in nba.reasons:
-            st.markdown(f"- {r.text}")
+            st.markdown(f"- {_md(r.text)}")
     if nba.hardship.flag:
         q = f' "{nba.hardship.evidence_quote}"' if nba.hardship.evidence_quote else ""
         st.warning(f"Financial hardship ({nba.hardship.source or 'recorded'}).{q} Supportive options only; "
@@ -130,12 +135,12 @@ def render_nba(nba: NBAResponse) -> None:
     c1, c2 = st.columns(2)
     with c1, st.expander(f"Rules checked ({len(nba.rule_trace)})"):
         for r in nba.rule_trace:
-            st.markdown(f"- `{r.rule_id}` {r.description}: **{r.outcome}**")
+            st.markdown(f"- `{r.rule_id}` {_md(r.description)}: **{r.outcome}**")
         for b in nba.blocked_actions:
-            st.markdown(f"- Blocked `{b.action}` by `{b.rule_id}`: {b.reason}")
+            st.markdown(f"- Blocked `{b.action}` by `{b.rule_id}`: {_md(b.reason)}")
     with c2, st.expander(f"Why not ...? ({len(nba.alternatives)})"):
         for a in nba.alternatives:
-            st.markdown(f"- **{a.action.replace('_', ' ')}**: {a.why_not}")
+            st.markdown(f"- **{a.action.replace('_', ' ')}**: {_md(a.why_not)}")
     meta = [f"{k} {v:.2f}" for k, v in nba.scores.items()]
     if nba.expected_value_cad is not None:
         meta.append(f"expected value ${nba.expected_value_cad:,.0f} net of cost")
@@ -144,7 +149,7 @@ def render_nba(nba: NBAResponse) -> None:
     meta.append(f"model: {nba.model_version or 'rule baseline'}")
     if nba.latency_ms is not None:
         meta.append(f"{nba.latency_ms} ms")
-    st.caption(" · ".join(meta))
+    st.caption(_md(" · ".join(meta)))
 
 
 def review_form(nba: NBAResponse, user_id: str, role: str, stage: str = "agent", key: str = "review") -> None:
