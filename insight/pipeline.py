@@ -88,6 +88,10 @@ def _metric(question: str, role: str, card: AnswerCard) -> AnswerCard:
     card.row_count = len(rows)
     card.answer_text = rows_to_csv(res.columns, rows)
     card.summary = _describe(res.columns, rows)
+    verdict = _verdict(question, card.answer_text)
+    if verdict:
+        card.answer_text = verdict + "\n" + card.answer_text
+        card.summary = verdict + " " + card.summary
     card.sources = [Source(kind="table", ref=t) for t in res.tables] + [Source(kind="sql", ref="SQL")]
     card.followups = res.followups[:3]
     caveats = list(res.assumptions)
@@ -100,6 +104,35 @@ def _metric(question: str, role: str, card: AnswerCard) -> AnswerCard:
     card.timings_ms.update(res.timings_ms)
     _dq_compare(card)
     return card
+
+
+_YESNO = re.compile(r"^\s*(in [^,]+,\s*)?(do|does|did|is|are|was|were|has|have|had|can|could|will|would)\b", re.I)
+
+
+def _verdict(question: str, csv_text: str) -> str | None:
+    """One-line yes/no verdict for comparative yes/no questions, numbers checked against the result."""
+    if not (_YESNO.search(question) and config.has_api_key()):
+        return None
+    from pydantic import BaseModel, Field
+
+    from insight.llm import structured_call
+
+    class Verdict(BaseModel):
+        line: str = Field(description="one sentence starting with Yes or No that answers the question from the "
+                                      "result, quoting the compared values")
+
+    try:
+        v = structured_call(system="Answer the analyst's yes/no question using only the query result. One sentence, "
+                                   "start with Yes or No, quote the compared values exactly as in the result.",
+                            user=f"Question: {question}\nResult (CSV):\n{csv_text}", output_model=Verdict,
+                            model=config.MODEL_MAIN, effort="low", max_tokens=1500, tag="verdict")
+    except Exception:
+        return None
+    nums_res = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", csv_text)]
+    for n in re.findall(r"-?\d+(?:\.\d+)?", v.line):
+        if not any(abs(float(n) - r) <= 0.051 for r in nums_res):
+            return None  # number not in the result: do not show an unchecked claim
+    return v.line.strip() if v.line.strip()[:3].lower() in ("yes", "no ", "no,", "no.", "no:") else None
 
 
 def _dq_compare(card: AnswerCard) -> None:

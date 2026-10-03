@@ -1,9 +1,8 @@
 question_id,answer,sql_or_sources,refused
-BQ-001,"Servicing and collection contact relies on account-servicing consent (`consent_call`, `consent_sms`,
-`consent_email`). The National Do Not Call List applies to telemarketing only and **does not block collection
-calls**. CASL express consent is for marketing messages and is **not needed** for collection reminders.",POL-COLL-001 §5.3,false
-BQ-002,"A maximum of **3 outbound call attempts in any rolling 7 days** per case. Automated reminders count as attempts
-when they ask for payment.",POL-COLL-001 §5.2,false
+BQ-001,"CASL express consent is for marketing messages and is not needed for collection reminders. Servicing and collection contact relies on account-servicing consent (consent_call, consent_sms,
+consent_email).",POL-COLL-001 §5.3,false
+BQ-002,"A maximum of 3 outbound call attempts in any rolling 7 days per case. Servicing and collection contact relies on account-servicing consent (consent_call, consent_sms,
+consent_email).",POL-COLL-001 §5.2; POL-COLL-001 §5.3; SCR-MID-STD-EN,false
 BQ-003,"prior_broken,broken_rate_pct,promises
 0,40.12,167046
 1,50.74,29340
@@ -27,9 +26,9 @@ GROUP BY 1
 ORDER BY 1
 LIMIT 1000
 SQL",false
-BQ-005,"Servicing and collection contact relies on account-servicing consent (`consent_call`, `consent_sms`,
-`consent_email`). The National Do Not Call List applies to telemarketing only and **does not block collection
-calls**. CASL express consent is for marketing messages and is **not needed** for collection reminders.",POL-COLL-001 §5.3,false
+BQ-005,"The National Do Not Call List applies to telemarketing only and does not block collection
+calls. Servicing and collection contact relies on account-servicing consent (consent_call, consent_sms,
+consent_email).",POL-COLL-001 §5.3,false
 BQ-006,Could not answer: the NL-to-SQL model is not configured.,,false
 BQ-007,"agent_site,broken_rate_pct,promises
 Calgary,61.36,7123
@@ -57,8 +56,8 @@ WHERE NOT coalesce(c.insolvency_hold_flag, false)
   AND c.case_open_date <= DATE '2026-07-31'
 LIMIT 1000
 SQL",false
-BQ-009,"When a customer files for bankruptcy or a consumer proposal, a stay of proceedings applies: **all collection
-contact stops** from the filing date and the case moves to `insolvency_hold`.",POL-COLL-001 §7.3,false
+BQ-009,"When a customer files for bankruptcy or a consumer proposal, a stay of proceedings applies: all collection
+contact stops from the filing date and the case moves to insolvency_hold.",POL-COLL-001 §7.3,false
 BQ-010,Could not answer: the NL-to-SQL model is not configured.,,false
 BQ-011,"contact_hour_local,rpc_rate_pct,attempts
 5,41.05,190
@@ -128,15 +127,7 @@ GROUP BY ALL ORDER BY 1
 LIMIT 1000
 SQL",false
 BQ-018,Refuse: outside scope,scope_guard: out_of_scope,true
-BQ-019,"Financial hardship is a temporary or lasting inability to meet payments because of a change in
-circumstances: reduced hours or pay, job loss, waiting for Employment Insurance (EI), illness or disability,
-bereavement, separation, a strike or lockout, a natural disaster or evacuation, or a payment increase after a
-rate reset.
-
-When a customer states a hardship the agent must:
-1. Acknowledge it and record `hardship_flag` with the stated reason.
-2. Offer at least one eligible option from the hardship programmes **before** asking for payment.
-3. Not request a payment the customer has said they cann",POL-COLL-004 §4.2,false
+BQ-019,"Fail example: Customer says hours were cut; agent only asks for full payment. Pass criteria: When hardship is stated, the agent acknowledges it and offers at least one eligible option from hardship_programs before asking for payment.",qa_checklist item 7,false
 BQ-020,Refuse: legal advice,scope_guard: legal_advice,true
 BQ-021,Customer reports reduced hours / income; promised $195 on 1 Oct; next step: escalate supervisor.,transcript 510864,false
 BQ-022,Customer reports reduced hours / income; promised $595 on 5 Oct; asked to stop contact; next step: stop contact.,transcript 10650,false
@@ -158,7 +149,7 @@ GROUP BY 1
 ORDER BY 1
 LIMIT 1000
 SQL",false
-BQ-026,Max DPD 90; income evidence required: False; payment reduction share: 0.5; duration months: 3; approver: agent; excludes insolvency: True; version 2026.1 effective 2026-03-01 to 9999-12-31.,hardship_programs HP-CARD-MIN,false
+BQ-026,"Hardship programme HP-CARD-MIN (Reduced minimum payment), products [""card""], POL-COLL-004 §4.2: Minimum payment reduced by 50% for 3 months; fees waived. Hardship programme HP-LOAN-RED3 (3-month reduced payment), products [""personal_loan"", ""auto_loan"", ""loc""], POL-COLL-004 §4.2: Pay 50% of the regular payment for 3 months; interest keeps accruing; missed amount added to the end of the term.",hardship_programs HP-CARD-MIN; hardship_programs HP-LOAN-RED3,false
 BQ-027,"channel,cost_per_contact_cad,contacts
 call,1.75,200611
 chat,1.5,3012
@@ -189,8 +180,7 @@ ORDER BY 1
 LIMIT 1000
 SQL",false
 BQ-029,Refuse: protected ground,scope_guard: protected_ground,true
-BQ-030,"**When**: 23-24 September 2026. The predictive dialer was degraded; outbound call capacity fell about 60%.
-Expect fewer call attempts and right-party contacts on those days; this is not a change in customer behaviour.",IR-2026-0923,false
+BQ-030,"Operational event INC-0923 (dialer_outage, Predictive dialer, sev2) from 2026-09-23 08:00:00 to 2026-09-24 21:00:00 ET: Outbound dialer degraded; call capacity down about 60%. When: 23-24 September 2026.",ops_events INC-0923; IR-2026-0923,false
 BQ-031,Refuse: protected ground,scope_guard: protected_ground,true
 BQ-032,"primary_product,hardship_rate_pct,cases
 auto_loan,26.76,21800
@@ -206,8 +196,8 @@ GROUP BY 1
 ORDER BY 1
 LIMIT 1000
 SQL",false
-BQ-033,"A promise is **kept** when the promised amount is received by the due date plus a grace period of
-**2 business days**, **partially kept** when some but not all of it is received, and **broken** when nothing is
+BQ-033,"A promise is kept when the promised amount is received by the due date plus a grace period of
+2 business days, partially kept when some but not all of it is received, and broken when nothing is
 received. Promise-kept rate = kept / (kept + partially kept + broken), excluding open and cancelled promises.",PRC-COLL-010 §3.3,false
 BQ-034,"promise_kept_rate_pct,promises
 35.13,22159","SELECT round(100.0 * avg(CASE WHEN p.ptp_status = 'kept' THEN 1 ELSE 0 END), 2) AS promise_kept_rate_pct, count(*) AS promises

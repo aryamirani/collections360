@@ -261,11 +261,36 @@ def answer_doc(question: str, k: int = 10, extra_context: str | None = None, inc
     if not hits:
         return RagResult("Not found in the current policy documents.", [], "No matching passage.", False, [], [], [],
                          "extractive")
-    # extractive fallback: most authoritative of the top-3 passages
-    top = hits[0][0] if incident else sorted(hits[:3], key=lambda h: (AUTHORITY.get(h[0].doc_type, 9), -h[1]))[0][0]
-    body = top.text.split(". ", 2)[-1]
-    return RagResult(body[:600], [top.ref], f"Extractive answer from {top.ref} ({err}).", True, [c for c, _ in hits],
-                     [c for c, _ in old], [], "extractive")
+    return _extractive(question, hits, old, err, incident)
+
+
+def _extractive(question, hits, old, err, incident=False) -> RagResult:
+    """No-LLM answer: the best-matching sentences of the most authoritative top passages."""
+    q = set(_expand(question))
+    top_score = hits[0][1]
+    pool = [h for h in hits[:6] if h[1] >= 0.35 * top_score and (incident or h[0].doc_type != "faq")] or hits[:1]
+    best = []
+    for c, sc in pool:
+        body = c.text.split(". ", 2)[-1] if c.kind == "doc" else c.text
+        for sent in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9*])", body):
+            toks = set(tokenize(sent))
+            if not toks:
+                continue
+            overlap = len(q & toks) / (len(q) or 1)
+            best.append((overlap - 0.03 * AUTHORITY.get(c.doc_type, 9), sent.strip(), c))
+    best.sort(key=lambda x: -x[0])
+    chosen = best[:2] if best else []
+    answer = re.sub(r"\*\*|`", "", " ".join(s for _, s, _ in chosen))[:500] or pool[0][0].text[:400]
+    refs = []
+    for _, _, c in chosen:
+        if c.ref not in refs:
+            refs.append(c.ref)
+    for c, sc in pool[:3]:
+        if c.ref not in refs and sc >= 0.6 * top_score and len(refs) < 3:
+            refs.append(c.ref)
+    refs.sort(key=lambda r: AUTHORITY.get(next((c.doc_type for c, _ in hits if c.ref == r), "faq"), 9))
+    return RagResult(answer, refs, f"Extractive answer ({err}).", True, [c for c, _ in hits], [c for c, _ in old], [],
+                     "extractive")
 
 
 def index_stats() -> dict:

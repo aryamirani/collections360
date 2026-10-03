@@ -81,7 +81,9 @@ RULES = f"""Business rules and data conventions (apply them; they encode known d
 6. card_accounts / loan_accounts / deposit_accounts: one row per account; current accounts carry
    snapshot_date = DATE '{config.SNAPSHOT_ISO}' (older snapshot_date = closed/charged-off accounts). "Active" card
    accounts = account_status IN ('active','blocked'). Charge-offs: chargeoff_flag / chargeoff_date / chargeoff_amount
-   on card_accounts and loan_accounts (card product = product_code; loan product = product_type).
+   on card_accounts and loan_accounts. "By product" across cards and loans = product families: every card account
+   is product 'card', loans use loan_accounts.product_type (as in account_monthly_snapshot.product_type); use
+   card product_code only when card products are asked for ("by card product").
 7. account_monthly_snapshot: quarter-end history (Dec 2023..Jun 2026); use the parsed DATE column month_end
    (month_end_date is raw text in mixed formats). Roll rate: accounts in a DPD range at the start month-end that are
    in a worse bucket (dpd > upper bound of the start range) at the end month-end; both rows need dpd IS NOT NULL.
