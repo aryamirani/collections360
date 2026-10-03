@@ -10,8 +10,8 @@ This is the living handoff doc for **Collections360** (team TooManyCooks, CIBC h
 
 | Layer | Owner | Status |
 |---|---|---|
-| 1. Data Product Factory (bronze/silver/gold, identity resolution, DQ report, data contract) | Arya | in progress (see §5) |
-| 2. Insight and NLP (scope guard, NL→SQL, RAG, `run_benchmark.py`) | Arya | in progress |
+| 1. Data Product Factory (bronze/silver/gold, identity resolution, DQ report, data contract) | Arya | **done** (see `docs/handoff/layer1_*.md`) |
+| 2. Insight and NLP (scope guard, NL→SQL, RAG, `run_benchmark.py`) | Arya | **built; LLM runs pending the API key** (see `docs/handoff/layer2_insight.md`) |
 | Glue (governance tags, secure views, app shell, API interfaces, CI) | Arya | **done** (see `docs/handoff/glue.md`) |
 | 3. Feature Store (structured + text features, Feast, parity test, LLM text extraction) | **Naman** | not started: picks up from this doc |
 | 4. Models and Decisioning (guardrail, hardship safeguard, LightGBM, optimiser, explanations, human review, backtest) | **Shardul** | not started: picks up from this doc |
@@ -59,6 +59,12 @@ cd maple_data && unzip maple_collections_release.zip
 
 _Updated as work lands. Newest first._
 
+- **3 Oct ~19:15 IST: L1 GOLD DONE. Layers 1 and 2 and the glue are integrated end to end on real data.**
+  - Gold tables in `data/gold/`: `c360_customer` (1,017,474 rows), `case_360` (367,229) and `contact_events` (2.56M). Contract Q1–Q10 all pass. `make contract-check` passes, pytest gives 169 passed.
+  - The API `/c360/{id}` serves from gold, `/ask` (POST) answers through Layer 2, and refusals work.
+  - Full rebuild: `uv run python -m ingest.pipeline` (bronze → profile → dbt silver+gold → DQ), then `uv run python -m identity.run`, then `uv run dbt build --project-dir dbt --profiles-dir dbt --select gold`. Details in `docs/handoff/layer1_gold.md`.
+  - **For Naman:** join `text_insights` (the LLM hardship flag) into gold `int_c360_activity` when Layer 3 produces it.
+  - **For Shardul:** gold `case_360` + `c360_customer` hold the guardrail inputs (consents, contact_restrictions, permitted hours, language) and the case state.
 - **3 Oct ~18:30 IST: Glue DONE** (details in `docs/handoff/glue.md`). CI is green and every step is now blocking.
   - `governance/column_tags.yaml` covers 1,419 columns: 18 protected, 47 proxies, 65 blocked from decisions.
   - `governance/roles.yaml` (7 roles) + `views.py` (per-role masked views).

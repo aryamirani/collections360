@@ -180,7 +180,7 @@ def test_gold_contract_sources_are_real_release_columns():
 def test_built_gold_c360_has_no_blocked_columns():
     import duckdb
 
-    cols = [r[0] for r in duckdb.sql(f"DESCRIBE SELECT * FROM read_parquet('{GOLD_C360}')").fetchall()]
+    cols = [r[0] for r in duckdb.sql("DESCRIBE SELECT * FROM read_parquet('" + str(GOLD_C360).replace("'", "''") + "')").fetchall()]
     violations = check_schema_columns("c360_customer", cols)
     assert not violations, "\n".join(map(str, violations))
 

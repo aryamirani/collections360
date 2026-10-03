@@ -33,3 +33,4 @@ CIBC Hackathon Build Phase - Instructions.pdf
 
 # dbt anonymous user id
 dbt/.user.yml
+submission/*.cards.jsonl
