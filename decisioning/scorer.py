@@ -43,10 +43,32 @@ PROXY = {"refer_hardship_specialist": "call", "offer_hardship_plan": "call", "of
          "call_evening": "call"}
 
 
+_PINNED: dict[str, str] = {}  # model name -> version, set by replay (decisioning.replay) to re-run a logged decision
+
+
 def _models():
     from models.registry import load_model
 
-    return load_model(RESPONSE_MODEL), load_model(CURE_MODEL)
+    return (load_model(RESPONSE_MODEL, _PINNED.get(RESPONSE_MODEL)),
+            load_model(CURE_MODEL, _PINNED.get(CURE_MODEL)))
+
+
+def pin_versions(model_version: str | None) -> bool:
+    """Pin the models named in a logged `model_version` ('<cure>+<response>'); False if one is not on disk."""
+    from models.registry import model_path
+
+    _PINNED.clear()
+    if not model_version:
+        return True
+    parts = dict(zip((CURE_MODEL, RESPONSE_MODEL), model_version.split("+"), strict=False))
+    if any(model_path(n, v) is None for n, v in parts.items()):
+        return False
+    _PINNED.update(parts)
+    return True
+
+
+def unpin() -> None:
+    _PINNED.clear()
 
 
 def models_available() -> bool:

@@ -602,11 +602,14 @@ def recommend(case_id: str, as_of: date = AS_OF_DATE) -> NBAResponse:
         return NBAResponse(case_id=case_id, action="no_contact_wait", channel="none", confidence_flag="low",
                            explanation=f"No recommendation: case {case_id} is not in gold case_360 as of {as_of}.",
                            model_version=None, is_placeholder=False)
-    ctx["_features"] = online_features(case_id, as_of)
+    ctx["_features"] = None if _FORCE_RULES else online_features(case_id, as_of)
     if killswitch_on():
         ctx["_killswitch"] = True
     d = decide(ctx, rpc_rates=rpc_by_hour(as_of))
     return to_response(d, latency_ms=int((_time.perf_counter() - t0) * 1000))
+
+
+_FORCE_RULES = False  # replay of a decision the rule baseline made (model_version=None)
 
 
 def online_features(case_id: str, as_of: date = AS_OF_DATE) -> dict | None:
