@@ -59,6 +59,7 @@ cd maple_data && unzip maple_collections_release.zip
 
 _Updated as work lands. Newest first._
 
+- **3 Oct 13:50 IST: RESUMED.** The same four workstreams continue from the WIP commit. On Ada, the data is unzipped at `~/c360/maple_data/maple_collections_release` and the env check passed (job 4752). Ada is **unreachable off the campus network** (its DNS doesn't resolve), so work runs on the Mac for now: develop on samples, run full-data jobs one at a time. `ANTHROPIC_API_KEY` is not set yet, so Layer 2's LLM steps are pending.
 - **3 Oct 12:50 IST: PAUSED** (Arya went offline). All four agents were stopped mid-task. Their partial work is committed as WIP and has **not been run or tested yet**:
   - `ingest/`: bronze loader + profiler written (`bronze.py`, `profile.py`, `common.py`, `keys.py`). Not run yet. dbt silver (`dbt/`) and DQ register (`dq/`) not started.
   - `identity/`: config + nickname map only. Standardise, exact links, Splink, cluster and evaluate are not started.
