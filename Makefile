@@ -9,7 +9,7 @@ APP_PORT  ?= 8501
 
 .DEFAULT_GOAL := help
 .PHONY: help setup bootstrap data-raw data-pull data-push data-status rebuild insight-cache build bronze profile drift identity-steward \
-        silver dq identity gold tags contract-check features train nba benchmark score-dev api app test \
+        silver dq identity gold tags contract-check features train nba backtest fairness decisions benchmark score-dev api app test \
         test-governance test-api lint
 
 help: ## List targets
@@ -99,6 +99,14 @@ train: ## Layer 4: P(cure in 30 days) + action-response models -> data/models (+
 
 nba: ## Layer 4: decide every open case + greedy plan under capacity -> data/decisions/nightly_plan_<as_of>.parquet
 	$(UV) python -m decisioning.nightly
+
+backtest: ## Layer 4: Collections360 vs the incumbent (today's book, off-policy on random cases) -> docs/backtest_report.md
+	$(UV) python -m models.backtest
+
+fairness: ## Layer 4: offline fairness check (model risk view, aggregates only) -> docs/fairness_report.md
+	$(UV) python -m models.fairness
+
+decisions: train nba backtest fairness ## Layer 4 end to end (after `make features`): models, plan, backtest, fairness
 
 # ---------------------------------------------------------------- Layer 2 (Arya)
 benchmark: ## Answer every benchmark question -> submission/benchmark_answers.csv

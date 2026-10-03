@@ -81,15 +81,27 @@ def _features(case_ids: list[str], as_of: date) -> dict[str, dict]:
 
 
 def _row(d, model_version: str | None) -> dict:
-    from decisioning.nba import _snapshot_id, explain
+    from decisioning.actions import action_cost
+    from decisioning.nba import INCUMBENT_ACTION, _snapshot_id, explain
 
     c, ctx = d.chosen, d.ctx
     alts = [{"action": s.action, "channel": s.channel, "day": str(s.window.day) if s.window.day else None,
              "start": s.window.start_local, "end": s.window.end_local, "p": s.p_success, "ev": s.expected_value_cad,
              "pressure": s.pressure}
             for s in d.scored if s.action != c.action and s.pressure <= c.pressure][:4]
+    inc = INCUMBENT_ACTION.get(str(ctx.get("incumbent_action") or ""))
+    inc_block = next((b for b in d.guardrail.blocked + d.safeguard.blocked if b.action == inc), None) if inc else None
+    allowed_now = {a.action for a in d.safeguard.allowed}
+    inc_scored = next((s for s in d.scored if s.action == inc), None)
     return {
         "case_id": ctx["case_id"], "golden_customer_id": ctx.get("golden_customer_id"),
+        "incumbent_mapped": inc, "incumbent_pressure": ACTIONS[inc].pressure if inc in ACTIONS else None,
+        "incumbent_allowed": (inc in allowed_now) if inc else None,
+        "incumbent_block_rule": inc_block.rule_id if inc_block else (
+            "ROUTED:" + d.routed_by if inc and d.routed_by and inc not in allowed_now else None),
+        "incumbent_expected_value_cad": inc_scored.expected_value_cad if inc_scored else None,
+        "incumbent_p_response": inc_scored.p_success if inc_scored else None,
+        "incumbent_cost_cad": action_cost(inc) if inc in ACTIONS else None,
         "queue": ctx.get("queue"), "current_dpd": ctx.get("current_dpd"), "total_overdue": ctx.get("total_overdue"),
         "action": c.action, "action_label": ACTIONS[c.action].label, "channel": c.channel,
         "pressure": c.pressure, "day": str(c.window.day) if c.window and c.window.day else None,
