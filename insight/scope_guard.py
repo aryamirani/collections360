@@ -271,7 +271,14 @@ _POLICY_STRONG = re.compile(
     r"are (we|agents) allowed|can (we|agents?|i)\b(?! (see|get|show|find|compare|list))|do (we|agents) need|"
     r"(is|are) .{0,60} (needed|required|allowed|permitted)|how long does|grace period|polic(y|ies)|procedure|script|"
     r"programme terms|program terms|what happens (if|when)|tells us|says (they|their)|before asking|"
-    r"do not call|dncl|casl|cease[- ]communication|stay of proceedings|consumer proposal|bankruptcy)\b",
+    r"do not call|dncl|casl|cease[- ]communication|stay of proceedings|consumer proposal|bankruptcy|"
+    r"what are the (stages|steps|rules|requirements|options|terms)|escalation stages|how should)\b",
+    re.I,
+)
+_TIME_WINDOW = re.compile(
+    r"\b(in (january|february|march|april|may|june|july|august|september|october|november|december) 20\d\d|"
+    r"(january|february|march|april|may|june|july|august|september|october|november|december) 20\d\d|"
+    r"in 20\d\d|today|this month|last (month|week|quarter|year|\d+ days)|q[1-4] 20\d\d)\b",
     re.I,
 )
 _DATA_STRONG = re.compile(
@@ -289,9 +296,11 @@ def heuristic_route(question: str) -> str:
     q = question
     if CASE_ID.search(q) and _CASE_SUMMARY.search(q):
         return "case_lookup"
-    if _INCIDENT.search(q):
+    why = re.search(r"\b(why|what (caused|explains|happened)|explain|reason for|root cause)\b", q, re.I)
+    if why and _INCIDENT.search(q):
         return "ops_incident"
-    if _POLICY_STRONG.search(q) and not _DATA_STRONG.search(q):
+    if _POLICY_STRONG.search(q) and not _TIME_WINDOW.search(q) and (
+            not _DATA_STRONG.search(q) or re.search(r"^\s*(how long|what should|what must|can|is|are|does|do)\b", q, re.I)):
         return "policy_doc"
     if re.search(r"\b(programme|program|plan)s?\b.*\b(last|duration|reduced|reduction|eligib\w*|names?|available|"
                  r"terms|for cards|for loans)\b|\b(names?|terms) of the .{0,30}(programme|program)s?\b", q, re.I) \

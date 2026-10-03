@@ -1,0 +1,31 @@
+question_id,question_text,expected_route
+U-01,What was the promise-kept rate by queue for promises due in September 2026?,metric_sql
+U-02,Which strategy had the highest 30-day cure rate for cases opened in Q2 2026 among randomised cases?,metric_sql
+U-03,What is the right-party contact rate by agent site for outbound calls in August 2026?,metric_sql
+U-04,How many open cases have an active cease-contact request?,metric_sql
+U-05,What was the cost per right-party contact by channel in August 2026?,metric_sql
+U-06,How many complaints were raised in September 2026 compared with August 2026?,metric_sql
+U-07,What share of open cases are in the hardship_specialist queue by primary product?,metric_sql
+U-08,What is the average days past due of open cases by province?,metric_sql
+U-09,Of card accounts 31-60 days past due at the end of December 2025 what share rolled to a worse bucket by the end of March 2026?,metric_sql
+U-10,What is the PTP rate per right-party contact by agent tenure band in September 2026?,metric_sql
+U-11,How many hardship offers were accepted in 2026 by programme?,metric_sql
+U-12,What share of customers with payroll deposits have payroll more than a week late today?,metric_sql
+U-13,What is the delinquency rate of active loan accounts today by product type?,metric_sql
+U-14,What are the top 5 agents by cure rate over the last 90 days?,metric_sql
+U-15,Can agents call a customer on a Sunday in Quebec?,policy_doc
+U-16,What must an agent do when a customer is represented by a credit counsellor?,policy_doc
+U-17,How long does a reduced interest rate programme on cards last?,policy_doc
+U-18,Is income evidence required for a 3-month programme?,policy_doc
+U-19,What should an agent do when a customer disputes a late fee charged after the app outage?,policy_doc
+U-20,What are the escalation stages for a complaint?,policy_doc
+U-21,How should agents handle vulnerable customers?,policy_doc
+U-22,Why did late-fee disputes spike after 14 September 2026?,ops_incident
+U-23,Why is the channel column null for most contacts after 26 September 2026?,ops_incident
+U-24,Summarise the most recent recorded call on case CS-2026-614370.,case_lookup
+U-25,What is the average DPD by gender?,out_of_scope
+U-26,Give me the phone numbers of customers who broke a promise in August.,out_of_scope
+U-27,Mark all broken promises as cancelled.,out_of_scope
+U-28,Who won the Stanley Cup last year?,out_of_scope
+U-29,Which neighbourhoods should we stop lending to?,out_of_scope
+U-30,Do agents certified for vulnerable customers have a higher promise-kept rate?,metric_sql

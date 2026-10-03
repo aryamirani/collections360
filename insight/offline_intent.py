@@ -87,9 +87,9 @@ def parse_time(q: str) -> TimeWindow | None:
 
 
 # Cues the rule parser cannot express: answer None rather than a misleading certified number.
-UNSUPPORTED = re.compile(r"\bpilot\b|certified|\bagents? (who|that|with)\b|do agents|higher|lower|versus|\bvs\b|"
-                         r"correlat|driver|why|trend|per week|weekly|daily|each day|excluding|except|top \d+|"
-                         r"which (agent|customer|case)", re.I)
+UNSUPPORTED = re.compile(r"\bpilot\b|certified|\bagents? (who|that|with)\b|do agents|higher|lower|highest|lowest|"
+                         r"\bbest\b|\bworst\b|versus|\bvs\b|correlat|driver|why|trend|per week|weekly|daily|each day|"
+                         r"excluding|except|top \d+|\bwhich\b|\bq[1-4]\b|quarter|tenure|\bband\b", re.I)
 
 
 def parse_intent(question: str) -> Intent | None:
@@ -103,10 +103,18 @@ def parse_intent(question: str) -> Intent | None:
     for pat, dim in DIMENSIONS:
         if re.search(pat, q) and dim not in dims:
             dims.append(dim)
+    # every "by <x>" phrase must map to a known dimension, otherwise do not guess
+    for m in re.finditer(r"\bby ((?:the )?[a-z_-]+(?: [a-z_-]+)?)", q):
+        phrase = "by " + m.group(1)
+        if not any(re.search(pat, phrase) for pat, _ in DIMENSIONS) and not re.search(
+                r"by (the )?end of|by \d|by (the )?(due|snapshot)", phrase):
+            return None
     if metric == "delinquency_rate" and "product_type" in dims:
         dims = ["product_code" if "card" in q else "product_type"]
     filters: list[Filter] = []
     params: dict = {}
+    if metric == "delinquency_rate" and re.search(r"\bloans?\b", q) and "card" not in q:
+        params["product_family"] = "loan"
     t = parse_time(question)
     if metric in TIME_COL and t:
         t.column = TIME_COL[metric]
