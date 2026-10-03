@@ -59,6 +59,14 @@ cd maple_data && unzip maple_collections_release.zip
 
 _Updated as work lands. Newest first._
 
+- **3 Oct ~17:40 IST: L1 identity resolution DONE**, run on the full data in 7 min on the Mac. Details in `docs/handoff/layer1_identity.md`.
+  - 3.2M source records → **1,017,474 golden ids**. 63k of them span all 5 systems.
+  - Auto-link (p ≥ 0.95) precision **99.961%**, recall 99.739%, measured against in-data ground truth that matching never uses.
+  - Steward queue: 6,103 items.
+  - Outputs: `data/identity/{identity_crosswalk, account_crosswalk, golden_summary, steward_queue, ...}.parquet`
+  - Demo customer: `GC-00002938E115` (CRM `EUH-5504`), with keys in all 5 systems.
+  - Run: `uv run python -m identity.run`
+  - **Next:** gold `c360_customer` (needs silver) + survivorship.
 - **3 Oct 16:55 IST.** Work was stalled 14:30–16:50 by the Claude usage limit (four parallel agents used it up). Resumed with 3 agents (L1 silver, L1 identity, L2).
   - Committed since: identity standardised party records + exact link rules (`6f7216b`); governance tests, `contracts/c360_customer.yaml` + contract validator (`1338065`).
   - On disk but not committed yet: bronze Parquet (3 GB, done), dbt project in progress, L2 scope guard + validator.
