@@ -404,7 +404,7 @@ These may only lower pressure (monotone test).
 
 ## Gaps / next steps
 
-- **N8 (Arya):** join `data/features/text_insights.parquet` into gold `int_c360_activity`
+- **N8: done (commit c1fb5fc).** `text_insights` is a dbt source; gold `c360_customer` now carries text hardship (`hardship_source` = `text_note`/`text_call`, `hardship_evidence_quote`) and a `cease_requested_text` review flag. 5,410 customers gained `hardship_flag` from text.
   (`hardship_source = 'text'` when it is the only source, `hardship_evidence_ref = source_id`), then `make data-push`.
 - Optional: more decision points per case (open + 14 d) if Layer 4 wants mid-case training rows (see train / serve
   note).

@@ -192,6 +192,7 @@ Brief: `PLAN.md` §6 "Layer 4". Interface contract: `docs/handoff/glue.md` §6. 
 
 ## 9. Log (newest first)
 
+- **4 Oct ~03:30.** Layer 3 text hardship is joined into gold (N8): +5,410 customers flagged from notes/calls with evidence quotes; `cease_requested_text` is a review-only flag. Contract Q1–Q10 pass. **The gold data release still needs republishing (`make data-push`) after Layer 4's final changes.**
 - **4 Oct ~03:40.** Layer 3 done.
   - Interface for Layer 4: `features.offline.load_training_set()`, `features.online.get_online_features(case_id)`, `features.offline.compute_for(case_ids, as_of)`.
   - Caveat: `cure_30d` base rate falls from 0.59 (train) to 0.25 (test months), because recent cases are mostly still open, so test AUC needs context.
