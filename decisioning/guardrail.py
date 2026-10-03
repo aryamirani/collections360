@@ -245,7 +245,9 @@ def scope_actions(scope: str, candidates: Iterable[str]) -> list[str]:
         s = ACTIONS.get(a)
         if s is None:
             continue
-        if kind == "all_collection":
+        if kind == "any":
+            hit = True
+        elif kind == "all_collection":
             hit = s.kind != "internal"
         elif kind == "customer_contact":
             hit = s.customer_contact
@@ -353,8 +355,9 @@ def _eval_restriction(rule, ctx, cands, now, rb, state) -> Eval:
     detail = "; ".join(hits)
     if eff["type"] == "require_approval":
         acts = scope_actions(eff.get("scope", "customer_contact"), cands)
+        note = eff.get("note") or f"{eff['approval'].replace('_', ' ')} approval"
         return Eval("modified", f"{detail}: {eff['approval'].replace('_', ' ')} approval needed for customer contact",
-                    mods={a: f"{eff['approval'].replace('_', ' ')} approval (complaint open)" for a in acts},
+                    mods={a: note for a in acts},
                     approval={"level": eff["approval"], "actions": acts, "reason": rule["reason"]},
                     route=eff.get("route_to"))
     acts = scope_actions(eff["scope"], cands)

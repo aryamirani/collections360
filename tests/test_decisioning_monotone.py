@@ -67,7 +67,7 @@ SIGNALS = ["case_flag", "customer_flag", "plan_active", "payroll_delay", "nsf", 
 
 def random_case(rng: random.Random, i: int) -> tuple[dict, datetime]:
     restr = [r for r in ("cease", "representative_only", "insolvency_stay", "deceased", "dispute_hold",
-                         "fraud_review", "internal_do_not_call") if rng.random() < 0.06]
+                         "fraud_review", "internal_do_not_call", "cease_requested_text") if rng.random() < 0.06]
 
     def consent():
         return rng.choices([True, False, None], weights=[80, 15, 5])[0]

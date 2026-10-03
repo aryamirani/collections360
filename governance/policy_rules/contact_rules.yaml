@@ -4,7 +4,7 @@
 #
 # Effects:
 #   block:            remove actions from the allowed set. scope = all_collection | customer_contact |
-#                     payment_ask | channels:[...] | actions:[...]
+#                     payment_ask | channels:[...] | actions:[...] | any
 #   route:            the case goes to an internal routing action (route_to) before anything else
 #   require_approval: a human at `approval` level must approve the chosen action
 #   modify:           the action stays allowed but how it is done changes (dial mode, no voicemail, language)
@@ -16,7 +16,7 @@
 # (bool_or over the person's CRM records) so the trace can name the exact flag.
 
 rule_set: collections_contact_guardrail
-rule_version: "2026.10.2"
+rule_version: "2026.10.3"
 owner: Compliance
 status: approved
 effective_from: "2026-09-01"
@@ -25,6 +25,8 @@ changelog:
     POL-COLL-007 v2.0, PRC-COLL-012 v1.4, REG-SUM-001 v2026.1 + QC annex)."
   - "2026.10.2 (2026-10-04): province codes normalised before the Sunday / French-default rules (gold customer
     province_code has 'Ont.', 'PQ', 'Quebec', 'B.C.' ...); time zone falls back by normalised province."
+  - "2026.10.3 (2026-10-04): GR-CEASE-REVIEW-01: Layer 3 text cease request (cease_requested_text) is a review flag:
+    supervisor approval for any customer contact, never an automatic block."
 
 sources:  # current versions only (reference_documents.csv: superseded_by is empty)
   - {doc_id: POL-COLL-001, version: "3.0", effective_date: "2026-01-15", title: Collections Contact Policy}
@@ -131,6 +133,17 @@ rules:
     effect: {type: block, scope: "channels:[call, sms, email, push]", route_to: stop_contact}
     reason: "The customer asked us in writing to stop contacting them (cease request); only required letters and statements continue"
 
+  - id: GR-CEASE-REVIEW-01
+    kind: restriction
+    description: A cease request found in a note or call by Layer 3 text extraction is a REVIEW flag, not a cease; every recommendation on the case goes to a supervisor, who confirms before any further contact
+    citation: {doc_id: POL-COLL-001, section: "§5.4", version: "3.0"}
+    columns: [c360_customer.contact_restrictions]
+    when:
+      restrictions_any: [cease_requested_text]
+    effect: {type: require_approval, approval: supervisor, scope: any,
+             note: "supervisor review: a note or call may contain a cease request"}
+    reason: "A recent note or call may contain a cease request (text extraction): a supervisor confirms whether it is a written cease request before any further contact"
+
   # ---------------------------------------------------------------- dispute; fraud; complaint
   - id: GR-DISPUTE-01
     kind: restriction
@@ -161,7 +174,8 @@ rules:
     columns: [case_360.complaint_flag]
     when:
       flags_any: [complaint_flag]
-    effect: {type: require_approval, approval: team_lead, scope: customer_contact}
+    effect: {type: require_approval, approval: team_lead, scope: customer_contact,
+             note: "team lead approval: complaint open"}
     reason: "The customer has complained: the complaint is escalated to a team lead, who approves any further contact"
 
   # ---------------------------------------------------------------- consents

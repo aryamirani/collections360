@@ -39,9 +39,12 @@ RULES_PATH = REPO / "governance" / "policy_rules" / "hardship_rules.yaml"
 RAW_PROGRAMS = REPO / "maple_data" / "maple_collections_release" / "data" / "hardship_programs.csv"
 
 LEVEL_RANK = {"none": 0, "possible": 1, "clear": 2}
-SOURCE_LITERALS = ("agent_coded", "customer_form", "model", "llm_flag")
+SOURCE_LITERALS = ("agent_coded", "customer_form", "model", "llm_flag")  # api.schemas.HardshipInfo.source
+# gold hardship_source values -> HardshipInfo.source (text_note / text_call come from Layer 3 text joined into gold)
+SOURCE_MAP = {"text_note": "llm_flag", "text_call": "llm_flag", "text": "llm_flag"}
 SOURCE_PHRASE = {"agent_coded": "by an agent", "customer_form": "from the customer's hardship form",
-                 "model": "by the bank's model", "llm_flag": "from notes or calls"}
+                 "model": "by the bank's model", "llm_flag": "from notes or calls",
+                 "text_note": "from an agent note", "text_call": "from a call transcript"}
 
 
 @lru_cache(maxsize=4)
@@ -217,8 +220,10 @@ def detect_signals(ctx: dict, text_insight: dict | None = None, rules: dict | No
         on = _bool(ctx.get(s["field"]))
         src = ctx.get(s["source_field"]) or ("agent_coded" if on else None)
         lvl = s["level_by_source"].get(src, "possible") if on else "none"
+        cust = on and sid == "HS-SIG-CUSTOMER"
         out.append(Signal(sid, s["description"], on, lvl, src if on else None, ctx.get(s["field"]), s["columns"],
-                          evidence_ref=ctx.get("hardship_evidence_ref") if on and sid == "HS-SIG-CUSTOMER" else None))
+                          evidence_quote=ctx.get("hardship_evidence_quote") if cust else None,
+                          evidence_ref=ctx.get("hardship_evidence_ref") if cust else None))
     s = sig["HS-SIG-PLAN"]
     on = _bool(ctx.get(s["field"]))
     out.append(Signal("HS-SIG-PLAN", s["description"], on, s["level"] if on else "none",
@@ -284,14 +289,16 @@ class SafeguardResult:
         order = ["HS-SIG-CASE", "HS-SIG-CUSTOMER", "HS-SIG-TEXT", "HS-SIG-PLAN", "HS-SIG-PAYROLL", "HS-SIG-NSF"]
         for sid in order:
             s = next((x for x in self.signals if x.id == sid and x.active), None)
-            if s and s.source in SOURCE_LITERALS:
-                return s.source
+            src = SOURCE_MAP.get(s.source, s.source) if s else None
+            if src in SOURCE_LITERALS:
+                return src
         return None
 
     def evidence(self) -> tuple[str | None, str | None]:
-        text = next((s for s in self.signals if s.id == "HS-SIG-TEXT" and s.active), None)
-        if text and text.evidence_quote:
-            return text.evidence_quote, text.evidence_ref
+        for sid in ("HS-SIG-TEXT", "HS-SIG-CUSTOMER"):  # Layer 3 row first, then gold's evidence quote
+            s = next((x for x in self.signals if x.id == sid and x.active), None)
+            if s and s.evidence_quote:
+                return s.evidence_quote, s.evidence_ref
         ref = next((s.evidence_ref for s in self.signals if s.active and s.evidence_ref), None)
         return None, ref
 

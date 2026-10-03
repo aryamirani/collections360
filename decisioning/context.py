@@ -195,6 +195,7 @@ def make_context(**overrides: Any) -> dict[str, Any]:
         "customer_hardship_flag": False,
         "customer_hardship_source": None,
         "hardship_evidence_ref": None,
+        "hardship_evidence_quote": None,  # gold (Layer 3 text joined in): display-only evidence
         "hardship_program_active": False,
         "hardship_program_offered": False,
         "hardship_review_date": None,
@@ -239,6 +240,7 @@ _C360_COLS = """crm_customer_ids, survivor_crm_customer_id, time_zone, province_
     email_bounce_flag, worst_dpd, broken_ptp_90d, open_ptp_amount, open_ptp_due_date, last_rpc_ts,
     last_contact_channel, payroll_delay_days, nsf_count_mtd, hardship_flag AS customer_hardship_flag,
     hardship_source AS customer_hardship_source, hardship_evidence_ref, hardship_program_active,
+    hardship_evidence_quote,
     hardship_review_date, match_status, min_match_confidence, dq_status"""
 
 # Raw CRM flags behind gold contact_restrictions (+ the two explicit non-blockers). None is protected/proxy.

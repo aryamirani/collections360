@@ -190,3 +190,9 @@ def test_customer_stated_window_beats_learned_timing():
 def test_without_learned_rates_the_full_window_is_kept():
     d = nba(current_dpd=60)
     assert d.chosen.window.start_local == "09:00"
+
+
+def test_text_cease_request_needs_supervisor_before_contact():
+    d = nba(current_dpd=60, contact_restrictions=["cease_requested_text"])
+    assert d.chosen.channel == "call" and d.requires_approval == "supervisor"
+    assert "cease request" in to_response(d).explanation

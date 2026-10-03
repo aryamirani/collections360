@@ -8,7 +8,7 @@
 # lower pressure but never raise it. tests/test_decisioning_monotone.py checks this property.
 
 rule_set: collections_hardship_safeguard
-rule_version: "2026.10.2"
+rule_version: "2026.10.3"
 owner: Compliance
 status: approved
 effective_from: "2026-09-01"
@@ -16,6 +16,8 @@ changelog:
   - "2026.10.1 (2026-10-04): first version (POL-COLL-004 v4.2, hardship_programs 2026.1, QA-2026.2 item 7)."
   - "2026.10.2 (2026-10-04): Layer 3 text_insights wired (hardship_level possible/clear + evidence quote; hardship_reason
     deliberately not read); payment-protection insurance lever (HS-INSURANCE-01)."
+  - "2026.10.3 (2026-10-04): gold hardship_source text_note / text_call (Layer 3 joined into gold) read as clear;
+    gold hardship_evidence_quote used as the card's evidence when no text_insights row is loaded."
 
 sources:
   - {doc_id: POL-COLL-004, version: "4.2", effective_date: "2026-03-01"}
@@ -30,13 +32,16 @@ signals:
     columns: [case_360.hardship_flag, case_360.hardship_source]
     field: case_hardship_flag
     source_field: case_hardship_source
-    level_by_source: {agent_coded: clear, customer_form: clear, model: possible, llm_flag: possible}
+    level_by_source: {agent_coded: clear, customer_form: clear, model: possible, llm_flag: possible,
+                      text_note: clear, text_call: clear}
   - id: HS-SIG-CUSTOMER
     description: Customer-level hardship_flag in the golden C360 (any open case, active plan or hardship mentioned in 90 days)
-    columns: [c360_customer.hardship_flag, c360_customer.hardship_source, c360_customer.hardship_evidence_ref]
+    columns: [c360_customer.hardship_flag, c360_customer.hardship_source, c360_customer.hardship_evidence_ref,
+              c360_customer.hardship_evidence_quote]
     field: customer_hardship_flag
     source_field: customer_hardship_source
-    level_by_source: {agent_coded: clear, customer_form: clear, model: possible, llm_flag: possible}
+    level_by_source: {agent_coded: clear, customer_form: clear, model: possible, llm_flag: possible,
+                      text_note: clear, text_call: clear}
   - id: HS-SIG-PLAN
     description: A hardship programme is active on one of the customer's accounts
     columns: [c360_customer.hardship_program_active, c360_customer.hardship_review_date]

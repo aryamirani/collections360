@@ -25,6 +25,7 @@ TRIGGERS = {
     "GR-DECEASED-01": ({"deceased_flag": True}, MON_9, "blocked"),
     "GR-REP-01": ({"credit_counselling_agency_flag": True}, MON_9, "blocked"),
     "GR-CEASE-01": ({"contact_restrictions": ["cease"]}, MON_9, "blocked"),
+    "GR-CEASE-REVIEW-01": ({"contact_restrictions": ["cease_requested_text"]}, MON_9, "modified"),
     "GR-DISPUTE-01": ({"dispute_status": "open"}, MON_9, "blocked"),
     "GR-FRAUD-01": ({"contact_restrictions": ["fraud_review"]}, MON_9, "blocked"),
     "GR-COMPLAINT-01": ({"complaint_flag": True}, MON_9, "modified"),
@@ -390,3 +391,12 @@ def test_quebec_alias_still_gets_the_no_sunday_and_french_rules():
 def test_province_falls_back_to_the_case_rule_set_and_bad_time_zone_to_province():
     res = run(province_code=None, contact_rule_set="NL-STD-2026", time_zone="Mars/Olympus")
     assert res.time_zone == "America/St_Johns"
+
+
+def test_text_cease_request_is_a_supervisor_review_not_a_block():
+    res = run(contact_restrictions=["cease_requested_text"])
+    assert res.blocked == [] and res.routes == []
+    assert res.approval_for("call_daytime")[0] == "supervisor"
+    assert res.approval_for("no_contact_wait")[0] == "supervisor"  # the case always reaches human review
+    assert any("cease request" in m for m in res.get("sms_payment_link").modifications)
+    assert outcome(res, "GR-CEASE-01") == "pass"

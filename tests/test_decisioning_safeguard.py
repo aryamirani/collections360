@@ -243,3 +243,21 @@ def test_insurance_is_a_lever_only_under_hardship():
     assert any(t.rule_id == "HS-INSURANCE-01" and t.outcome == "modified" for t in sg.trace)
     _, g, none = run(payment_insurance="balance_protection")  # no hardship: no effect at all
     assert not none.active and none.levers == [] and [a.action for a in none.allowed] == g.allowed_actions()
+
+
+@pytest.mark.parametrize("src", ["text_note", "text_call"])
+def test_gold_text_hardship_sources(src):
+    _, _, sg = run(customer_hardship_flag=True, customer_hardship_source=src,
+                   hardship_evidence_quote="hours cut to 20 a week", hardship_evidence_ref="N-7")
+    assert sg.active and sg.level == "clear"
+    info = sg.hardship_info()
+    assert info.source == "llm_flag"  # HardshipInfo literal for text-derived hardship
+    assert (info.evidence_quote, info.evidence_ref) == ("hours cut to 20 a week", "N-7")
+
+
+def test_layer3_row_quote_wins_over_gold_quote():
+    _, _, sg = run(text_insight={"hardship_flag": True, "hardship_level": "clear", "evidence_quote": "lost my job",
+                                 "evidence_ref": "N-2"},
+                   customer_hardship_flag=True, customer_hardship_source="text_note",
+                   hardship_evidence_quote="older quote", hardship_evidence_ref="N-1")
+    assert sg.hardship_info().evidence_quote == "lost my job"
