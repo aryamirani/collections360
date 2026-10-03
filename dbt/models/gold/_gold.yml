@@ -27,7 +27,7 @@ models:
         data_tests:
           - accepted_values:
               name: q10_hardship_source_codes
-              arguments: {values: [agent_coded, customer_form, model, llm_flag]}
+              arguments: {values: [agent_coded, customer_form, model, llm_flag, text_note, text_call]}
       - name: worst_dpd_bucket
         data_tests:
           - accepted_values:

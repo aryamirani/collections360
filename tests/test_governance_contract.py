@@ -14,7 +14,7 @@ SELECT * FROM (VALUES
    'America/Toronto', '07:00', '21:00', false, 'EN', 'phone', '08:00', '20:00', true, true, true, true, true, true,
    true, true, false, false, []::VARCHAR[], 3, 1, ['card'], 1, 1200.00, 300.00, __DPD__, '__BUCKET__', 'CS-1', 1,
    100.00, DATE '2026-10-02', 0, TIMESTAMP '2026-09-25 18:00:00', 'call', 0, 0, 648, 'RS-3.0', DATE '2026-09-15',
-   -12, true, 'agent_coded', 'N-1', false, DATE '2026-12-12', MAP {'full_name': 'customers'}, 'pass',
+   -12, true, 'agent_coded', 'N-1', 'on medical leave', false, DATE '2026-12-12', MAP {'full_name': 'customers'}, 'pass',
    []::VARCHAR[], TIMESTAMP '2026-09-28 05:00:00')
 ) t(__COLS__)
 """

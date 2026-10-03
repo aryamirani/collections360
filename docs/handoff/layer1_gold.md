@@ -56,10 +56,14 @@ Column names and types follow the contract's schema section. Survivorship:
 - **Bureau:**
   - `bureau_risk_score`, model and pull date come from the latest `external` pull per person. Q7 sets an out-of-range score to NULL and flags it.
   - `bureau_score_delta_6m` = the last two `bureau_history` pulls.
-- **Hardship (most protective):** an open case's `hardship_flag`, OR a card/loan hardship programme, OR `hardship_mentioned_flag` on a contact in the last 90 days.
-  - `hardship_source` = the case's source, else `agent_coded`.
-  - `hardship_evidence_ref` = the note id of the latest contact mentioning hardship.
-  - `llm_flag` (Layer 3 `text_insights`) is not wired in yet. **Gap.**
+- **Hardship (most protective):** an open case's `hardship_flag`, OR a card/loan hardship programme, OR `hardship_mentioned_flag` on a contact in the last 90 days, OR (N8, 4 Oct) a Layer 3 `text_insights` hardship flag on a note or transcript in the last 90 days.
+  - `hardship_source` precedence: the open case's source, else `agent_coded` (programme or agent-coded contact), else `text_note` / `text_call`. Text is the lowest precedence and only wins when it is the sole source. The enum is now `agent_coded, customer_form, model, llm_flag, text_note, text_call` (`llm_flag` is kept for the decisioning safeguard's own text signal).
+  - `hardship_evidence_ref` = the latest hardship-flagged note or transcript id (rows with a quote first), else the note id of the latest agent-coded contact mentioning hardship. It can therefore point at a text note even when `hardship_source` is `model` or `customer_form` (the source says where the flag came from, the ref is the best evidence).
+  - `hardship_evidence_quote` (new, 66th contract column): the short quote behind the text evidence ref. Restricted, `safeguard_only`. It is NULL when the ref is an agent-coded contact with no extracted quote.
+  - `hardship_review_date` = plan end, else (text evidence) the evidence date + 90 days (this fills most flags that had no review date).
+  - **Text cease request:** `contact_restrictions` gains `cease_requested_text` when a note or call in the last 90 days mentions a cease request and no `cease` is recorded. It is a **review flag only**: it does not force `no_contact` or false consents, and the guardrail ignores it (it only blocks on named restrictions). A human must confirm it and record the cease in the CRM.
+  - Text is read from `data/features/text_insights.parquet` (dbt source `features.text_insights`, window `as_of - 90 days` to the end of the as_of day, joined on the file's `golden_customer_id`). **Build order:** Layer 1 silver + identity, then `uv run python -m features.build`, then the gold build. `dbt/gen_silver.py` writes the `features` source into `sources.yml`.
+  - `int_c360_activity` also carries (not in the contract) `text_hardship_notes_90d / calls_90d`, `text_cease_mentions_90d`, `text_cease_ref`, `text_dispute_mentions_90d`, `text_ptp_amount / text_ptp_date / text_ptp_ref` (the latest promise mentioned in a note or call). Dispute mentions do not create `dispute_hold`.
 - **Quality columns:**
   - `field_lineage` is a MAP: field → {source_table, source_column, source_key, source_extract_ts}. It covers full_name, date_of_birth, phone, email, consents, worst_dpd, open_case_id, last_rpc_ts and bureau_risk_score.
   - `dq_status` is `pass` or `warn`.
@@ -71,7 +75,7 @@ Current distribution:
 - **Match status:** auto_linked 930,105; exact_linked 66,483; singleton 17,711; pending_review 3,175.
 - **dq_status:** pass 982,748; warn 34,726.
 - **Restrictions:** cease 22,314; representative_only 21,480; internal_do_not_call 14,508; fraud_review 13,516; insolvency_stay 13,237; deceased 10,097; dispute_hold 3,143.
-- **Other counts:** hardship_flag 36,349; open case 95,982.
+- **Other counts:** hardship_flag 41,759 (36,349 before the text join: +5,410 customers flagged by text only, 5,285 `text_note` and 125 `text_call`); open case 95,982. `cease_requested_text`: 32 customers.
 
 ### Demo customer GC-00002938E115 (Eugene L Hart)
 
@@ -107,6 +111,7 @@ Current distribution:
 ## Gaps / next steps
 
 - `steward_confirmed` is never produced: steward decisions (`data/identity/steward_decisions.parquet`) do not exist yet.
-- Layer 3 `text_insights` (LLM hardship flag with evidence) is not joined yet. Add it to `int_c360_activity`, and set `hardship_source = 'llm_flag'` when it is the only source.
+- Text hardship uses a 90-day window and the text extractor's own accuracy (rules, in-sample on the public labels, see `docs/handoff/layer3_features.md`). If `text_insights` is rebuilt, rebuild gold (`uv run dbt build --project-dir dbt --profiles-dir dbt --select gold`, about 2 min), then `make contract-check`.
+- Decisioning: `decisioning/safeguard.py` `SOURCE_LITERALS` should accept `text_note` / `text_call` (new gold `hardship_source` values), and may show `hardship_evidence_quote` / `hardship_evidence_ref` from gold instead of reading `text_insights` itself.
 - 224 contact events have neither a resolvable crm_customer_id nor a linked case. They are kept with a NULL golden id (test warns).
 - Survivorship uses `last_profile_update_ts` as "most recent verified". There is no per-field verification timestamp in the source.

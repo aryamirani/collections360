@@ -406,7 +406,8 @@ schema:
       definition: A third party (or POA) may discuss the account. The relationship itself is not carried (proxy).
     - name: contact_restrictions
       type: list<enum>
-      enum: [cease, internal_do_not_call, insolvency_stay, deceased, representative_only, dispute_hold, fraud_review]
+      enum: [cease, internal_do_not_call, insolvency_stay, deceased, representative_only, dispute_hold, fraud_review,
+             cease_requested_text]
       nullable: false
       sensitivity: none
       decision_allowed: 'yes'
@@ -415,11 +416,14 @@ schema:
                 external.bankruptcy_on_file_flag, external.consumer_proposal_on_file_flag, customers.deceased_flag,
                 collections_cases.deceased_hold_flag, external.deceased_indicator, customers.credit_counselling_agency_flag,
                 customers.legal_representative_flag, collections_cases.third_party_rep_flag, collections_cases.dispute_flag,
-                collections_cases.dispute_status, customers.fraud_victim_flag]
+                collections_cases.dispute_status, customers.fraud_victim_flag, text_insights.cease_request_flag]
       survivorship: union across every linked record (any flag anywhere applies)
       definition: >-
         Active contact restrictions. national_dncl_flag is deliberately not mapped: the National DNCL applies
         to telemarketing, not collections (benchmark BQ-005).
+        cease_requested_text is a REVIEW flag, not a restriction: a Layer 3 text extraction found a cease request
+        in a note or call in the last 90 days that is not recorded as a cease. It does not force consents to false
+        (only `cease` does). A human must confirm it and record the cease in the CRM before contact stops.
     - name: contact_cap_7d
       type: int
       nullable: true
@@ -603,19 +607,35 @@ schema:
       definition: Financial hardship recorded or detected. Can only lower collection pressure, never raise it.
     - name: hardship_source
       type: enum
-      enum: [agent_coded, customer_form, model, llm_flag]
+      enum: [agent_coded, customer_form, model, llm_flag, text_note, text_call]
       nullable: true
       sensitivity: Restricted
       decision_allowed: safeguard_only
       sources: [collections_cases.hardship_source, text_insights.source]
-      definition: Where the hardship flag came from (llm_flag = Layer 3 text extraction with an evidence quote).
+      survivorship: precedence open case source > programme or agent-coded contact > text (text only when it is the sole source)
+      definition: >-
+        Where the hardship flag came from. text_note / text_call = Layer 3 text extraction from an agent note /
+        call transcript in the last 90 days with no other source (lowest precedence). llm_flag is kept for the
+        decisioning safeguard's own text signal.
     - name: hardship_evidence_ref
       type: string
       nullable: true
       sensitivity: Restricted
       decision_allowed: safeguard_only
-      sources: [text_insights.evidence_ref, agent_notes.note_id, call_transcripts.transcript_id]
-      definition: Note or transcript id (and span) holding the evidence quote shown on the NBA card.
+      sources: [text_insights.source_id, agent_notes.note_id, call_transcripts.transcript_id]
+      definition: >-
+        Note or transcript id holding the evidence quote shown on the NBA card: the latest hardship-flagged note or
+        transcript in the last 90 days (quote-bearing rows first), else the latest agent-coded contact note.
+    - name: hardship_evidence_quote
+      type: string
+      nullable: true
+      sensitivity: Restricted
+      decision_allowed: safeguard_only
+      sources: [text_insights.hardship_evidence_quote]
+      definition: >-
+        Short verbatim quote (about 70 characters or less) from the note or call behind hardship_evidence_ref.
+        Null when the evidence is an agent-coded contact with no extracted quote. May reveal health or
+        family circumstances: show it to the agent as evidence only, never as a model feature, never in analytics.
     - name: hardship_program_active
       type: boolean
       nullable: false
@@ -631,7 +651,9 @@ schema:
       sensitivity: Restricted
       decision_allowed: safeguard_only
       sources: [collections_cases.hardship_plan_end, card_accounts.hardship_end_date, loan_accounts.hardship_end_date]
-      definition: When the hardship flag must be re-reviewed (plan end, else flag date + 90 days).
+      definition: >-
+        When the hardship flag must be re-reviewed (plan end, else, for flags with text evidence, the evidence
+        date + 90 days).
 
     # -- lineage and quality ---------------------------------------------------------------------
     - name: field_lineage
@@ -761,7 +783,7 @@ quality_rules:
     check: contact_restrictions, worst_dpd_bucket, match_status and hardship_source values are in the published code lists above
     sql: >-
       SELECT count(*) FROM {table} WHERE match_status NOT IN ('singleton','exact_linked','auto_linked','steward_confirmed','pending_review')
-      OR (hardship_source IS NOT NULL AND hardship_source NOT IN ('agent_coded','customer_form','model','llm_flag'))
+      OR (hardship_source IS NOT NULL AND hardship_source NOT IN ('agent_coded','customer_form','model','llm_flag','text_note','text_call'))
     threshold: 100%
     action: quarantine row
     severity: medium

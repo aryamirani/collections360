@@ -47,3 +47,10 @@ sources:
   - name: steward_queue
   - name: relationships
   - name: party_records
+- name: features
+  description: Layer 3 outputs (docs/handoff/layer3_features.md). text_insights = one row per agent note or call transcript with the extracted hardship / cease / dispute / promise facts. Built by `uv run
+    python -m features.build` AFTER Layer 1 silver and identity, so it must exist before the gold build.
+  meta:
+    external_location: read_parquet('{{ var("features_root", "data/features") }}/{name}.parquet')
+  tables:
+  - name: text_insights

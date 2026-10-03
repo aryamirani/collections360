@@ -131,16 +131,25 @@ assembled as (
         bu.pull_date as bureau_pull_date,
         bu.bureau_score_delta_6m,
 
-        -- hardship (most protective: any source)
+        -- hardship (most protective: any source, including Layer 3 text in the last 90 days)
         coalesce(act.hardship_open_case, false) or coalesce(aa.hardship_program, false)
-            or coalesce(act.hardship_mentioned_90d, false) as hardship_flag,
+            or coalesce(act.hardship_mentioned_90d, false) or coalesce(act.text_hardship_90d, false) as hardship_flag,
+        -- precedence: open case > programme / agent-coded contact > text (lowest; only when it is the sole source)
         case
             when coalesce(act.hardship_open_case, false) then coalesce(act.case_hardship_source, 'agent_coded')
             when coalesce(aa.hardship_program, false) or coalesce(act.hardship_mentioned_90d, false) then 'agent_coded'
+            when coalesce(act.text_hardship_90d, false) then act.text_hardship_source
         end as hardship_source,
-        case when coalesce(act.hardship_mentioned_90d, false) then act.hardship_note_id end as hardship_evidence_ref,
+        -- evidence: the latest flagged note / transcript (it carries the quote); else the latest agent-coded contact note
+        coalesce(act.text_hardship_ref,
+                 case when coalesce(act.hardship_mentioned_90d, false) then act.hardship_note_id end) as hardship_evidence_ref,
+        act.text_hardship_quote as hardship_evidence_quote,
         coalesce(aa.hardship_program, false) or coalesce(act.hardship_plan_active, false) as hardship_program_active,
-        least(act.hardship_plan_end, aa.hardship_end_date) as hardship_review_date,
+        -- review date: plan end, else (text-only flags) the evidence date + 90 days
+        coalesce(least(act.hardship_plan_end, aa.hardship_end_date), (act.text_hardship_ts::date + interval 90 day)::date)
+            as hardship_review_date,
+        -- text cease request: a REVIEW flag only (never forces no_contact / consents; a human confirms it)
+        coalesce(act.text_cease_90d, false) as text_cease_90d,
 
         -- lineage inputs
         b.crm_extract_ts,
@@ -222,7 +231,9 @@ select
         case when r_deceased then 'deceased' end,
         case when r_rep then 'representative_only' end,
         case when r_dispute then 'dispute_hold' end,
-        case when r_fraud then 'fraud_review' end
+        case when r_fraud then 'fraud_review' end,
+        -- review flag only: a note / call mentions a cease request that is not recorded as a cease. Not blocking.
+        case when text_cease_90d and not r_cease then 'cease_requested_text' end
     ], x -> x is not null) as contact_restrictions,
     contact_cap_7d,
     contacts_last_7d,
@@ -248,6 +259,7 @@ select
     hardship_flag,
     hardship_source,
     hardship_evidence_ref,
+    hardship_evidence_quote,
     hardship_program_active,
     hardship_review_date,
     map_from_entries(list_filter([
