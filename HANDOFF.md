@@ -39,7 +39,7 @@ make api                 # FastAPI on :8000 (/docs)
 | Layer | Owner | Status |
 |---|---|---|
 | 1. Data Product Factory | Arya | **Done.** Bronze → silver (dbt) → gold C360, identity resolution + steward feedback, DQ report, drift monitor, data contract |
-| 2. Insight and NLP | Arya | **Built.** Dev score 20/21 with the LLM (DeepInfra), 17/21 offline. Per-role rules enforced. Latency tuning in progress |
+| 2. Insight and NLP | Arya | **Done.** Dev 20/21 with the LLM (gpt-oss-120b on DeepInfra), 17/21 offline. p50 ~4.5 s / p95 ~10 s. Per-role rules. `submission/benchmark_answers.csv` covers all 35 questions |
 | Glue: governance, contract, API, app, CI | Arya | **Done.** Placeholders wired for Naman and Shardul |
 | 3. Feature Store (structured + text features, Feast, parity test, LLM text extraction) | **Naman** | **Ready to start.** See §5 |
 | 4. Models and Decisioning (guardrail, hardship safeguard, models, optimiser, explanations, review, backtest) | **Shardul** | **Ready to start.** See §6 |
@@ -116,16 +116,15 @@ Brief: `PLAN.md` §6 "Layer 4". The interface contract is in `docs/handoff/glue.
 - [x] Layer 2 per-role enforcement (`insight/roles.py`), latency harness (`eval/latency.py`)
 - [x] Steward decisions fed back into identity (`make identity-steward`), drift monitor (`make drift`, `docs/drift_report.md`)
 - [x] LLM provider: DeepInfra (OpenAI-compatible) with a disk cache + hard spend cap. Details below
-- [ ] Layer 2 latency with the LLM: currently p50 43 s / p95 61 s, target ≤ 10 s. In progress
-- [ ] Run the 14 test-split questions with the LLM and commit `submission/benchmark_answers.csv`
-- [ ] Update the model names in the README and diagram once the final LLM is chosen
+- [x] Layer 2 latency: model `openai/gpt-oss-120b-Turbo` (reasoning low); router skipped when the rules are confident. p50 ~4.5 s, p95 ~10 s
+- [x] All 35 benchmark questions answered with the LLM and committed (`submission/benchmark_answers.csv`), 6 refusals; README + diagram updated with the model
 - [ ] 4 Oct 19:00: `make benchmark QUESTIONS=<new file>` on the extra questions; commit before 20:30
 - [ ] Join Naman's `text_insights` into gold; deck + video (team)
 
 **LLM provider (Layer 2):**
 - There is no Anthropic key. Arya's **DeepInfra** key is in Arya's local `.env` only, with about $4 of credit. **Don't burn it.**
 - Provider order: `ANTHROPIC_API_KEY`, then `DEEPINFRA_API_KEY`, then offline (rules + certified templates).
-- Default model `deepseek-ai/DeepSeek-V4-Flash`; override with `INSIGHT_LLM_MODEL`.
+- Default model `openai/gpt-oss-120b-Turbo` (fast and cheap; DeepSeek-V4-Flash was 15–60 s per call on DeepInfra); override with `INSIGHT_LLM_MODEL`.
 - Every response is cached in `data/cache/llm/`, so re-runs are free. Spend is logged in `data/llm_spend.json`, with a hard cap `LLM_BUDGET_USD` (default 2.50). Over the cap, Layer 2 falls back to offline answers.
 - Force offline: `INSIGHT_OFFLINE=1`. Tests never make real calls.
 - Teammates without a key get the offline path, which still works end to end.
@@ -155,6 +154,7 @@ Brief: `PLAN.md` §6 "Layer 4". The interface contract is in `docs/handoff/glue.
 
 ## 9. Log (newest first)
 
+- **4 Oct ~02:00.** Layer 2 is final for now: gpt-oss-120b on DeepInfra, dev 20/21, ~5 s typical answer. Fixed BQ-014 (outcome window measured from the assignment date) and BQ-015 (small-group suppression only for groups that could identify people). Benchmark CSV regenerated. LLM spend $0.35 of the $2.50 cap. 345 tests pass.
 - **4 Oct ~01:10.** README and architecture diagram are final. Layer 2 now enforces per-role rules and runs on DeepInfra with a spend cap: dev 20/21, $0.04 spent. Steward decisions feed back into identity (`make identity-steward`), and the drift monitor (`make drift`) flags INC-0923, REL-0926 and INC-0914. 316 tests pass.
 - **3 Oct ~20:30.** Made the repo self-contained. `make bootstrap` gets raw data from HuggingFace, prebuilt gold/identity/dq from GitHub release `data-v1` (48 MB chunks, because the upload link is slow and flaky), and builds silver locally (deterministic). This doc was restructured for handover. Stashed (`git stash list`): an unfinished, untested steward-feedback change to `identity/` from a stopped agent.
 - **3 Oct ~19:15.** Gold built (`c360_customer`, `case_360`, `contact_events`). Contract Q1–Q10 pass, pytest 169 passed. API and app serve from gold. Details in `docs/handoff/layer1_gold.md`.
