@@ -104,13 +104,18 @@ def random_case(rng: random.Random, i: int) -> tuple[dict, datetime]:
         broken_plan_90d=rng.random() < 0.1,
         credit_counselling_agency_flag=rng.random() < 0.05,
         is_open=rng.random() < 0.97,
+        payment_insurance=rng.choice([None, "balance_protection", "creditor"]),
         **HARDSHIP_OFF,
     )
     return ctx, now
 
 
+RATES = {"weekday": {h: (0.6 if 17 <= h <= 19 else 0.3, 1000) for h in range(8, 21)},
+         "weekend": {h: (0.45, 1000) for h in range(8, 21)}}
+
+
 def measure(ctx: dict, now: datetime) -> tuple[int, int, set[str]]:
-    d = decide(ctx, now, programs=PROGRAMS)
+    d = decide(ctx, now, programs=PROGRAMS, rpc_rates=RATES)
     return d.safeguard.max_pressure, d.chosen.pressure, {a.action for a in d.safeguard.allowed}
 
 

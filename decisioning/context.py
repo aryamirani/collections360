@@ -19,9 +19,11 @@ governance/column_tags.yaml).
 from __future__ import annotations
 
 import os
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from api.schemas import AS_OF_DATE
 
@@ -45,6 +47,44 @@ def paths() -> dict[str, Path]:
         "hardship_programs": d / "silver" / "hardship_programs.parquet",
         "text_insights": d / "features" / "text_insights.parquet",
     }
+
+
+@lru_cache(maxsize=1)
+def rule_defaults() -> dict:
+    """`defaults` + `provincial_rule_sets` of governance/policy_rules/contact_rules.yaml."""
+    import yaml
+
+    raw = yaml.safe_load((REPO / "governance" / "policy_rules" / "contact_rules.yaml").read_text(encoding="utf-8"))
+    return {**raw.get("defaults", {}), "provincial": raw.get("provincial_rule_sets", {})}
+
+
+def normalise_province(v: Any, contact_rule_set: Any = None) -> str | None:
+    """'Ont.' / 'PQ' / 'Quebec' / 'B.C.' -> ON / QC / QC / BC (customer-level codes are not standardised in gold);
+    falls back to the case's contact_rule_set prefix (e.g. QC-STD-2026)."""
+    aliases = {str(k).upper(): v2 for k, v2 in (rule_defaults().get("province_aliases") or {}).items()}
+    if v is not None and str(v).strip():
+        key = str(v).strip().upper()
+        if key in aliases:
+            return aliases[key]
+        if len(key) == 2:
+            return key
+    if contact_rule_set and "-" in str(contact_rule_set):
+        return str(contact_rule_set).split("-")[0].upper()
+    return None
+
+
+def resolve_time_zone(ctx: dict) -> str:
+    """The customer's own IANA zone; invalid/missing -> by province; else America/Toronto (bank HQ)."""
+    tz = ctx.get("time_zone")
+    if tz:
+        try:
+            ZoneInfo(str(tz))
+        except (ValueError, KeyError, OSError):
+            tz = None
+        else:
+            return str(tz)
+    prov = normalise_province(ctx.get("province_code"), ctx.get("contact_rule_set"))
+    return (rule_defaults().get("time_zone_by_province") or {}).get(prov or "", "America/Toronto")
 
 
 def data_available() -> bool:
@@ -165,8 +205,10 @@ def make_context(**overrides: Any) -> dict[str, Any]:
         "months_on_book": 24,
         "programs_used_12m": [],
         "broken_plan_90d": False,
+        "payment_insurance": None,  # balance_protection (card) / creditor (loan): hardship lever only
         # incumbent
         "nba_recommendation_last": None,
+        "incumbent_action": None,
         "strategy_code": None,
         "test_cell": None,
     }
@@ -252,7 +294,11 @@ def load_case_context(case_id: str, as_of: date = AS_OF_DATE, now_local: datetim
                         [gid])
         if cust:
             ctx.update(cust)
-            ctx["province_code"] = case.get("province_code") or cust.get("customer_province_code")
+        ctx["province_code"] = normalise_province(case.get("province_code") or (cust or {}).get(
+            "customer_province_code"), case.get("contact_rule_set"))
+        ctx["time_zone"] = resolve_time_zone(ctx)
+        # incumbent = the rules engine's last recommendation, else the current treatment
+        ctx["incumbent_action"] = case.get("nba_recommendation_last") or case.get("current_treatment")
         ctx["contact_restrictions"] = list(ctx.get("contact_restrictions") or [])
         ctx["current_ptp_due_date"] = _date(ctx.get("current_ptp_due_date"))
         ctx["hardship_review_date"] = _date(ctx.get("hardship_review_date"))
@@ -281,28 +327,35 @@ def load_case_context(case_id: str, as_of: date = AS_OF_DATE, now_local: datetim
 
 
 def _add_contacts(con, p: dict, ctx: dict, as_of: date, now_local: datetime | None) -> None:
+    """Cap-counting attempts in the rolling 7 days, and the recent contact mix.
+
+    Uses `contact_ts_utc` converted to the customer's own time zone: `contact_ts_local` is in the bank-HQ zone in
+    ~1% of rows (source bug), so it is not trusted for the rolling window.
+    """
     if not p["contact_events"].exists():
         return
+    tz = ZoneInfo(ctx.get("time_zone") or "America/Toronto")
     now = now_local.replace(tzinfo=None) if now_local else datetime.combine(as_of, datetime.min.time()) \
         + timedelta(hours=9)
+    now_utc = now.replace(tzinfo=tz).astimezone(UTC).replace(tzinfo=None)
     src = _src(p["contact_events"])
     rows = con.execute(
-        f"""SELECT contact_ts_local, channel FROM {src}
+        f"""SELECT contact_ts_utc, channel FROM {src}
             WHERE case_id = ? AND direction = 'outbound'
-              AND contact_ts_local > ?::TIMESTAMP - INTERVAL 7 DAY AND contact_ts_local <= ?::TIMESTAMP
+              AND contact_ts_utc > ?::TIMESTAMP - INTERVAL 7 DAY AND contact_ts_utc <= ?::TIMESTAMP
               AND (channel = 'call' OR (channel IN ('sms', 'email', 'push') AND payment_link_id IS NOT NULL))
-            ORDER BY contact_ts_local""", [ctx["case_id"], now, now]).fetchall()
-    ctx["recent_attempts_local"] = [r[0] for r in rows]
+            ORDER BY contact_ts_utc""", [ctx["case_id"], now_utc, now_utc]).fetchall()
+    ctx["recent_attempts_local"] = [r[0].replace(tzinfo=UTC).astimezone(tz).replace(tzinfo=None) for r in rows]
     mix = _one(con, f"""SELECT
             count(*) FILTER (WHERE direction = 'outbound' AND channel IN ('sms', 'email', 'push')
-                             AND contact_ts_local > ?::TIMESTAMP - INTERVAL 14 DAY) AS digital_nudges_14d,
+                             AND contact_ts_utc > ?::TIMESTAMP - INTERVAL 14 DAY) AS digital_nudges_14d,
             count(*) FILTER (WHERE direction = 'outbound' AND channel = 'call'
-                             AND contact_ts_local > ?::TIMESTAMP - INTERVAL 14 DAY) AS calls_14d,
-            count(*) FILTER (WHERE rpc_flag AND contact_ts_local > ?::TIMESTAMP - INTERVAL 30 DAY) AS rpc_30d,
+                             AND contact_ts_utc > ?::TIMESTAMP - INTERVAL 14 DAY) AS calls_14d,
+            count(*) FILTER (WHERE rpc_flag AND contact_ts_utc > ?::TIMESTAMP - INTERVAL 30 DAY) AS rpc_30d,
             count(*) FILTER (WHERE (link_clicked_flag OR email_clicked_flag OR push_opened_flag)
-                             AND contact_ts_local > ?::TIMESTAMP - INTERVAL 14 DAY) AS digital_engaged_14d
-          FROM {src} WHERE case_id = ? AND contact_ts_local <= ?::TIMESTAMP""",
-                   [now, now, now, now, ctx["case_id"], now])
+                             AND contact_ts_utc > ?::TIMESTAMP - INTERVAL 14 DAY) AS digital_engaged_14d
+          FROM {src} WHERE case_id = ? AND contact_ts_utc <= ?::TIMESTAMP""",
+                   [now_utc, now_utc, now_utc, now_utc, ctx["case_id"], now_utc])
     ctx.update({k: int(v or 0) for k, v in (mix or {}).items()})
 
 
@@ -314,21 +367,26 @@ def _add_account(con, p: dict, ctx: dict, as_of: date) -> None:
         return
     if product == "card" and p["card_accounts"].exists():
         sql = f"""SELECT months_on_book AS mob, hardship_program_type AS ptype, hardship_start_date AS hs,
-                         hardship_end_date AS he, dpd FROM {_src(p['card_accounts'])}
+                         hardship_end_date AS he, dpd, balance_protection_insurance_flag AS ins
+                  FROM {_src(p['card_accounts'])}
                   WHERE card_account_id = ? AND snapshot_date <= ? ORDER BY snapshot_date DESC LIMIT 1"""
     elif product == "overdraft" and p["deposit_accounts"].exists():
         sql = f"""SELECT datediff('month', open_date, ?::DATE) AS mob, NULL AS ptype, NULL::DATE AS hs,
-                         NULL::DATE AS he, overdraft_dpd AS dpd FROM {_src(p['deposit_accounts'])}
+                         NULL::DATE AS he, overdraft_dpd AS dpd, NULL::BOOLEAN AS ins
+                  FROM {_src(p['deposit_accounts'])}
                   WHERE deposit_account_id = ? AND snapshot_date <= ? ORDER BY snapshot_date DESC LIMIT 1"""
     elif p["loan_accounts"].exists():
         sql = f"""SELECT datediff('month', origination_date, ?::DATE) AS mob, hardship_program_type AS ptype,
-                         hardship_start_date AS hs, hardship_end_date AS he, dpd FROM {_src(p['loan_accounts'])}
+                         hardship_start_date AS hs, hardship_end_date AS he, dpd, creditor_insurance_flag AS ins
+                  FROM {_src(p['loan_accounts'])}
                   WHERE loan_id = ? AND snapshot_date <= ? ORDER BY snapshot_date DESC LIMIT 1"""
     else:
         return
     params = [acct, as_of] if product == "card" else [as_of, acct, as_of]
     row = _one(con, sql, params)
     if row:
+        if row.get("ins"):  # hardship lever only (may cover payments after an insured event, e.g. job loss)
+            ctx["payment_insurance"] = "balance_protection" if product == "card" else "creditor"
         if row.get("mob") is not None:
             ctx["months_on_book"] = int(row["mob"])
         hs, he = _date(row.get("hs")), _date(row.get("he"))
@@ -348,7 +406,11 @@ def _add_account(con, p: dict, ctx: dict, as_of: date) -> None:
 
 
 def _text_insight(con, p: dict, ctx: dict, as_of: date) -> dict | None:
-    """Latest Layer 3 hardship text signal for the case (or customer) in the 90 days to as_of, if built."""
+    """Latest Layer 3 hardship text signal for the case (or customer) in the 90 days to as_of, if built.
+
+    Reads only the hardship flag/level, the evidence quote and its reference. `hardship_reason` is NOT read: gold
+    drops it because a stated reason can encode protected grounds (POL-COLL-004 §4.6).
+    """
     tp = p["text_insights"]
     if not tp.exists():
         return None
@@ -356,6 +418,13 @@ def _text_insight(con, p: dict, ctx: dict, as_of: date) -> dict | None:
         cols = {r[0] for r in con.execute(f"DESCRIBE SELECT * FROM {_src(tp)}").fetchall()}
         if "hardship_flag" not in cols:
             return None
+        pick = {"evidence_quote": next((c for c in ("hardship_evidence_quote", "evidence_quote") if c in cols), None),
+                "evidence_ref": next((c for c in ("source_id", "note_id", "transcript_id") if c in cols), None),
+                "ts": next((c for c in ("ts", "note_ts") if c in cols), None),
+                "hardship_level": "hardship_level" if "hardship_level" in cols else None,
+                "hardship_prob": "hardship_prob" if "hardship_prob" in cols else None,
+                "source": "source" if "source" in cols else None,
+                "extractor_version": "extractor_version" if "extractor_version" in cols else None}
         keys, params = [], []
         if "case_id" in cols:
             keys.append("case_id = ?")
@@ -365,14 +434,15 @@ def _text_insight(con, p: dict, ctx: dict, as_of: date) -> dict | None:
             params.append(ctx["golden_customer_id"])
         if not keys:
             return None
-        want = [c for c in ("hardship_flag", "hardship_prob", "evidence_quote", "note_id", "transcript_id",
-                            "stated_reason", "extractor_version", "note_ts") if c in cols]
-        where = "(" + " OR ".join(keys) + ") AND hardship_flag"
+        sel = ", ".join(["hardship_flag"] + [f"{c} AS {k}" for k, c in pick.items() if c])
+        hit = "hardship_flag" + (" OR hardship_level IN ('possible', 'clear')" if pick["hardship_level"] else "")
+        where = f"({' OR '.join(keys)}) AND ({hit})"
         order = ""
-        if "note_ts" in cols:
-            where += " AND CAST(note_ts AS DATE) BETWEEN ?::DATE - INTERVAL 90 DAY AND ?::DATE"
+        if pick["ts"]:
+            where += f" AND CAST({pick['ts']} AS DATE) BETWEEN ?::DATE - INTERVAL 90 DAY AND ?::DATE"
             params += [as_of, as_of]
-            order = "ORDER BY note_ts DESC"
-        return _one(con, f"SELECT {', '.join(want)} FROM {_src(tp)} WHERE {where} {order} LIMIT 1", params)
+            order = "ORDER BY " + ("(hardship_level = 'clear') DESC, " if pick["hardship_level"] else "") \
+                + f"{pick['ts']} DESC"
+        return _one(con, f"SELECT {sel} FROM {_src(tp)} WHERE {where} {order} LIMIT 1", params)
     except Exception:  # noqa: BLE001  Layer 3 schema still moving: never break a recommendation over it
         return None

@@ -40,6 +40,7 @@ from decisioning.guardrail import (
 )
 from decisioning.safeguard import SafeguardResult
 from decisioning.safeguard import apply as apply_safeguard
+from decisioning.timing import LOOKBACK_DAYS, best_slot, day_type, rpc_by_hour, worst_slot
 
 BASELINE_METHOD = "rule_heuristic"
 HARDSHIP_KEYS_OFF = {"case_hardship_flag": False, "customer_hardship_flag": False, "hardship_program_active": False,
@@ -131,16 +132,36 @@ def stage_target(ctx: dict) -> Target:
 
 
 def _channel_pref(ctx: dict, a: AllowedAction) -> int:
+    """0 = matches the customer's stated preference (channel, or evening/daytime window), 1 = neutral."""
     pref = PREFERRED_CHANNEL.get(str(ctx.get("preferred_channel") or "").lower())
+    if pref and a.channel == pref and a.action not in ("call_daytime", "call_evening"):
+        return 0
+    start = ctx.get("preferred_contact_window_start")
+    if start and a.action in ("call_daytime", "call_evening"):
+        return 0 if (a.action == "call_evening") == (str(start) >= "17:00") else 1
     if pref and a.channel == pref:
         return 0
-    if a.action == "call_evening":
-        start = str(ctx.get("preferred_contact_window_start") or "")
-        return 0 if start >= "17:00" else 1
-    if a.action == "call_daytime":
-        start = str(ctx.get("preferred_contact_window_start") or "")
-        return 1 if start >= "17:00" else 0
     return 1
+
+
+def _timed(a: AllowedAction, rates: dict) -> tuple[Window, float, ReasonCode | None]:
+    """Narrow a call window to the best learned 2-hour slot; returns (window, bonus, reason)."""
+    w = a.window
+    if a.channel != "call" or not rates or not (w and w.day and w.start_local and w.end_local):
+        return w, 0.0, None
+    slot = best_slot(rates, w.day, w.start_local, w.end_local)
+    table = rates.get(day_type(w.day)) or {}
+    if not slot or not table:
+        return w, 0.0, None
+    avg = sum(r * n for r, n in table.values()) / sum(n for _, n in table.values())
+    worst = worst_slot(rates, w.day)
+    when = "weekends" if day_type(w.day) == "weekend" else "weekdays"
+    text = f"Calls at {slot[0]}-{slot[1]} reach the customer {slot[2]:.0%} of the time on {when}"
+    if worst and worst[0] != slot[0]:
+        text += f", against {worst[2]:.0%} at {worst[0]}-{worst[1]}"
+    text += f" (right-party contact by local hour, last {LOOKBACK_DAYS} days of calls)"
+    reason = ReasonCode(code="R_BEST_HOUR", text=text, feature="rpc_rate_by_local_hour", value=round(slot[2], 3))
+    return Window(w.day, slot[0], slot[1], w.time_zone), 4.0 * (slot[2] - avg), reason
 
 
 def heuristic_scores(ctx: dict, allowed: list[AllowedAction]) -> list[ScoredAction]:
@@ -170,9 +191,10 @@ def heuristic_scores(ctx: dict, allowed: list[AllowedAction]) -> list[ScoredActi
         if hardship and a.action == "refer_hardship_specialist":
             bonus += 2
         bonus += 2 * (1 - _channel_pref(ctx, a))
-        score = base + bonus - min(cost, 5.0) / 5.0
-        out.append(ScoredAction(a.action, a.channel, a.window, a.pressure, round(score, 3), cost, None, None,
-                                BASELINE_METHOD, why))
+        window, tbonus, treason = _timed(a, ctx.get("_rpc_rates") or {})
+        score = base + bonus + tbonus - min(cost, 5.0) / 5.0
+        out.append(ScoredAction(a.action, a.channel, window, a.pressure, round(score, 3), cost, None, None,
+                                BASELINE_METHOD, why, [treason] if treason else []))
     out.sort(key=lambda x: (-x.score, x.pressure, x.cost_cad, x.action))
     return out
 
@@ -215,8 +237,9 @@ def _wait(g: GuardrailResult, rationale: str) -> ScoredAction:
 
 
 def decide(ctx: dict, now_local: datetime | None = None, text_insight: dict | None = None,
-           programs: Any = None, _counterfactual: bool = False) -> Decision:
-    """Pure decision (no data access): guardrail -> safeguard -> score -> pick."""
+           programs: Any = None, rpc_rates: dict | None = None, _counterfactual: bool = False) -> Decision:
+    """Decision for a context: guardrail -> safeguard -> score -> pick. No data access when `programs` and
+    `rpc_rates` are given (recommend() passes the real ones; tests pass synthetic ones)."""
     now_local = now_local or default_now_local(ctx)
     g = evaluate(ctx, None, now_local)
     sg = apply_safeguard(ctx, g, text_insight=text_insight, programs=programs)
@@ -233,7 +256,7 @@ def decide(ctx: dict, now_local: datetime | None = None, text_insight: dict | No
                               rationale=f"routed by {routed_by}")
         scored = [chosen]
     else:
-        sctx = {**ctx, "_hardship_active": sg.active, "_target": tgt,
+        sctx = {**ctx, "_hardship_active": sg.active, "_target": tgt, "_rpc_rates": rpc_rates or {},
                 "_eligible_programs": [p.program_id for p in sg.eligible_programs]}
         if sg.active:  # supportive target: offer help, unless a live promise means no contact is needed
             sctx["_target"] = Target(0 if tgt.pressure == 0 else 1, "R_HARDSHIP", "Financial hardship: "
@@ -244,7 +267,8 @@ def decide(ctx: dict, now_local: datetime | None = None, text_insight: dict | No
     cf = None
     if sg.active and not _counterfactual and not routed_by:
         off = {**ctx, **HARDSHIP_KEYS_OFF}
-        cf = decide(off, now_local, text_insight={}, programs=programs, _counterfactual=True).chosen.pressure
+        cf = decide(off, now_local, text_insight={}, programs=programs, rpc_rates=rpc_rates,
+                    _counterfactual=True).chosen.pressure
         if chosen.pressure > cf:  # monotone guard: hardship never raises the recommended pressure
             capped = [s for s in scored if s.pressure <= cf]
             chosen = capped[0] if capped else _wait(g, "hardship: no supportive contact at or below the "
@@ -313,7 +337,10 @@ def explain(d: Decision) -> str:
     elif not d.ctx.get("is_open", True):
         lines.append(f"No action: the case is closed ({d.ctx.get('case_status') or 'closed'}).")
     else:
-        lines.append(f"{spec.label}{_when(c.window, c.channel)}.")
+        best = next((r for r in c.reasons if r.code == "R_BEST_HOUR"), None)
+        lines.append(f"{spec.label}{_when(c.window, c.channel)}"
+                     + (f", the hours when calls are answered most ({best.value:.0%} right-party contact)"
+                        if best else "") + ".")
         if sg.active:
             progs = ", ".join(p.program_id for p in sg.eligible_programs[:3])
             if c.action == "no_contact_wait" and d.target.pressure == 0:
@@ -323,6 +350,8 @@ def explain(d: Decision) -> str:
                          + "cknowledge it and " + (f"offer an eligible option ({progs}) " if progs else
                                                    "review the hardship options ")
                          + "before any payment request; the case goes to the hardship specialist queue.")
+            for lever in sg.levers:
+                lines.append(lever[0].upper() + lever[1:] + ".")
         else:
             lines.append(d.target.text + ".")
         if c.action in ("call_daytime", "call_evening", "escalate_senior_agent", "refer_hardship_specialist",
@@ -359,6 +388,7 @@ def _reasons(d: Decision) -> list[ReasonCode]:
             value=[p.program_id for p in progs]))
     if not d.routed_by and (not d.safeguard.active or tg.pressure == 0):
         out.append(ReasonCode(code=tg.code, text=tg.text, feature=tg.feature, value=tg.value))
+    out += [r for r in d.chosen.reasons if r.code not in {x.code for x in out}]
     rpc = d.ctx.get("rpc_30d")
     if rpc is not None and not d.routed_by and len(out) < 3:
         out.append(ReasonCode(code="R_RPC_30D", text=f"{rpc} right-party contact(s) in the last 30 days",
@@ -444,7 +474,7 @@ def to_response(d: Decision, latency_ms: int | None = None) -> NBAResponse:
         confidence_flag="high",
         requires_approval=d.requires_approval,
         approval_reason="; ".join(dict.fromkeys(d.approval_reasons)) or None,
-        incumbent_action=d.ctx.get("nba_recommendation_last"),
+        incumbent_action=d.ctx.get("incumbent_action") or d.ctx.get("nba_recommendation_last"),
         model_version=None,
         rule_version=f"contact {d.guardrail.rule_version}; hardship {d.safeguard.rule_version}",
         feature_snapshot_id=_snapshot_id(d.ctx),
@@ -461,5 +491,5 @@ def recommend(case_id: str, as_of: date = AS_OF_DATE) -> NBAResponse:
         return NBAResponse(case_id=case_id, action="no_contact_wait", channel="none", confidence_flag="low",
                            explanation=f"No recommendation: case {case_id} is not in gold case_360 as of {as_of}.",
                            model_version=None, is_placeholder=False)
-    d = decide(ctx)
+    d = decide(ctx, rpc_rates=rpc_by_hour(as_of))
     return to_response(d, latency_ms=int((_time.perf_counter() - t0) * 1000))

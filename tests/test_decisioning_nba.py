@@ -165,3 +165,28 @@ def test_scorer_seam_can_be_swapped_and_restored():
     assert nba(current_dpd=60).chosen.channel == "call"
     scored = score_actions(make_context(current_dpd=60), [])
     assert scored == []
+
+
+# ------------------------------------------------------------------------------------------- learned timing
+
+RATES = {"weekday": {h: (0.6 if 17 <= h <= 19 else 0.3, 1000) for h in range(8, 21)},
+         "weekend": {h: (0.5, 1000) for h in range(8, 21)}}
+
+
+def test_learned_timing_prefers_the_best_slot_and_narrows_the_window():
+    d = decide(make_context(current_dpd=60), MON_9, programs=PROGRAMS, rpc_rates=RATES)
+    assert d.chosen.action == "call_evening"
+    assert (d.chosen.window.start_local, d.chosen.window.end_local) == ("17:00", "19:00")
+    r = to_response(d)
+    assert any(x.code == "R_BEST_HOUR" for x in r.reasons) and "60%" in r.explanation
+
+
+def test_customer_stated_window_beats_learned_timing():
+    d = decide(make_context(current_dpd=60, preferred_contact_window_start="09:00"), MON_9, programs=PROGRAMS,
+               rpc_rates=RATES)
+    assert d.chosen.action == "call_daytime"
+
+
+def test_without_learned_rates_the_full_window_is_kept():
+    d = nba(current_dpd=60)
+    assert d.chosen.window.start_local == "09:00"

@@ -226,3 +226,20 @@ def test_hardship_info_evidence_and_source():
     _, _, sg = run(customer_hardship_flag=True, customer_hardship_source="agent_coded",
                    hardship_evidence_ref="NOTE-123")
     assert sg.hardship_info().evidence_ref == "NOTE-123" and sg.hardship_info().source == "agent_coded"
+
+
+def test_layer3_text_levels():
+    assert run(text_insight={"hardship_flag": False, "hardship_level": "possible",
+                             "evidence_quote": "hours might be cut"})[2].level == "possible"
+    sg = run(text_insight={"hardship_flag": True, "hardship_level": "clear", "evidence_quote": "evacuated due to fire",
+                           "evidence_ref": "N-1"})[2]
+    assert sg.level == "clear" and sg.hardship_info().evidence_ref == "N-1"
+    assert not run(text_insight={"hardship_flag": False, "hardship_level": "none"})[2].active
+
+
+def test_insurance_is_a_lever_only_under_hardship():
+    _, _, sg = run(case_hardship_flag=True, payment_insurance="balance_protection")
+    assert sg.levers and "balance protection" in sg.levers[0]
+    assert any(t.rule_id == "HS-INSURANCE-01" and t.outcome == "modified" for t in sg.trace)
+    _, g, none = run(payment_insurance="balance_protection")  # no hardship: no effect at all
+    assert not none.active and none.levers == [] and [a.action for a in none.allowed] == g.allowed_actions()

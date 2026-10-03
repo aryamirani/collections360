@@ -235,11 +235,16 @@ def detect_signals(ctx: dict, text_insight: dict | None = None, rules: dict | No
     on, lvl, quote, ref = False, "none", None, None
     if ti:
         prob = ti.get("hardship_prob")
-        on = _bool(ti.get("hardship_flag")) or (prob is not None and float(prob) >= float(s["prob_min"]))
+        tl = str(ti.get("hardship_level") or "").lower()
+        on = _bool(ti.get("hardship_flag")) or tl in ("possible", "clear") \
+            or (prob is not None and float(prob) >= float(s["prob_min"]))
         if on:
             quote = ti.get("evidence_quote") or None
-            ref = ti.get("note_id") or ti.get("transcript_id")
-            lvl = s["level_if_stated"] if quote else s["level"]
+            ref = ti.get("evidence_ref") or ti.get("note_id") or ti.get("transcript_id") or ti.get("source_id")
+            if tl in ("possible", "clear"):
+                lvl = tl
+            else:
+                lvl = s["level_if_stated"] if quote else s["level"]
     out.append(Signal("HS-SIG-TEXT", s["description"], on, lvl, "llm_flag" if on else None,
                       ti.get("hardship_flag") if ti else None, s["columns"], quote, ref))
     return out
@@ -266,6 +271,7 @@ class SafeguardResult:
     queue: str | None = None
     script: list[str] = field(default_factory=list)
     review_date: date | None = None
+    levers: list[str] = field(default_factory=list)  # e.g. payment-protection insurance claim to check
 
     @property
     def eligible_programs(self) -> list[ProgramCheck]:
@@ -297,7 +303,8 @@ class SafeguardResult:
             elif s.id == "HS-SIG-NSF":
                 parts.append(f"{s.value} NSF events this month")
             elif s.id == "HS-SIG-TEXT":
-                parts.append("hardship stated in a note or call" if s.evidence_quote else "hardship flagged in text")
+                parts.append(("hardship stated" if s.level == "clear" else "possible hardship mentioned")
+                             + " in a recent note or call")
             elif s.id == "HS-SIG-PLAN":
                 parts.append("a hardship plan is active")
             elif s.id == "HS-SIG-CASE":
@@ -392,6 +399,16 @@ def apply(ctx: dict, guardrail: GuardrailResult, text_insight: dict | None = Non
                         ("income evidence needed for " + ", ".join(ev)) if ev else "no evidence needed for the "
                         "eligible options (3 months or less)"))
 
+    # HS-INSURANCE-01: payment-protection insurance is an option to offer, never a reason for more pressure
+    r = R["HS-INSURANCE-01"]
+    levers = []
+    ins = ctx.get("payment_insurance")
+    if ins:
+        levers.append(r["lever_text"].get(ins, r["lever_text"]["creditor"]))
+        trace.append(_trace(r, ver, "modified", f"payment_insurance={ins}: " + levers[0]))
+    else:
+        trace.append(_trace(r, ver, "not_applicable", "no payment-protection insurance on the account"))
+
     # HS-ROUTE-01: hardship specialist queue
     r = R["HS-ROUTE-01"]
     trace.append(_trace(r, ver, "modified", f"route to the {r['queue']} queue ({r['routing_rule']})", []))
@@ -413,4 +430,4 @@ def apply(ctx: dict, guardrail: GuardrailResult, text_insight: dict | None = Non
         rule_version=ver, active=True, level=level, signals=signals, allowed=allowed, blocked=blocked, trace=trace,
         max_pressure_before=before, max_pressure=after, programs=checks, approval=approval, approval_reason=why,
         specialist_routing=True, queue=R["HS-ROUTE-01"]["queue"], script=list(R["HS-OFFER-FIRST-01"]["script"]),
-        review_date=ctx.get("hardship_review_date"))
+        review_date=ctx.get("hardship_review_date"), levers=levers)

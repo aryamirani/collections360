@@ -8,12 +8,14 @@
 # lower pressure but never raise it. tests/test_decisioning_monotone.py checks this property.
 
 rule_set: collections_hardship_safeguard
-rule_version: "2026.10.1"
+rule_version: "2026.10.2"
 owner: Compliance
 status: approved
 effective_from: "2026-09-01"
 changelog:
   - "2026.10.1 (2026-10-04): first version (POL-COLL-004 v4.2, hardship_programs 2026.1, QA-2026.2 item 7)."
+  - "2026.10.2 (2026-10-04): Layer 3 text_insights wired (hardship_level possible/clear + evidence quote; hardship_reason
+    deliberately not read); payment-protection insurance lever (HS-INSURANCE-01)."
 
 sources:
   - {doc_id: POL-COLL-004, version: "4.2", effective_date: "2026-03-01"}
@@ -53,8 +55,10 @@ signals:
     min: 2
     level: possible
   - id: HS-SIG-TEXT
-    description: "Layer 3 text hardship flag (notes/transcripts) with an evidence quote"
-    columns: [text_insights.hardship_flag, text_insights.hardship_prob, text_insights.evidence_quote]
+    description: "Layer 3 text hardship signal (agent notes / call transcripts, last 90 days) with an evidence quote"
+    # hardship_reason is NOT read (it can encode protected grounds; gold drops it too)
+    columns: [text_insights.hardship_flag, text_insights.hardship_level, text_insights.hardship_evidence_quote,
+              text_insights.source_id, text_insights.ts]
     field: text_hardship_flag
     prob_field: text_hardship_prob
     prob_min: 0.5
@@ -97,6 +101,15 @@ rules:
     description: Programmes longer than 3 months (term extension, DMP, fixed plan) need income and expense evidence
     citation: {doc_id: POL-COLL-004, section: "§4.3", version: "4.2"}
     columns: [hardship_programs.requires_income_evidence, hardship_programs.duration_months]
+
+  - id: HS-INSURANCE-01
+    description: Payment-protection insurance on the account (card balance protection, loan creditor insurance) may cover payments after an insured event such as job loss; offered as an option, never used to add pressure
+    citation: {doc_id: POL-COLL-004, section: "§4.2", version: "4.2"}
+    also_cites: {doc_id: DATA_DICTIONARY, section: "card_accounts.balance_protection_insurance_flag, loan_accounts.creditor_insurance_flag", version: "2026"}
+    columns: [card_accounts.balance_protection_insurance_flag, loan_accounts.creditor_insurance_flag]
+    lever_text:
+      balance_protection: "the card has balance protection insurance: check whether a claim can cover the minimum payments"
+      creditor: "the loan has creditor insurance: check whether a claim can cover the payments"
 
   - id: HS-ROUTE-01
     description: Hardship cases are routed to the hardship specialist queue (routing rule RR-HARD-01)

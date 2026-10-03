@@ -16,13 +16,15 @@
 # (bool_or over the person's CRM records) so the trace can name the exact flag.
 
 rule_set: collections_contact_guardrail
-rule_version: "2026.10.1"
+rule_version: "2026.10.2"
 owner: Compliance
 status: approved
 effective_from: "2026-09-01"
 changelog:
   - "2026.10.1 (2026-10-04): first version for Collections360 Layer 4 (POL-COLL-001 v3.0, POL-COLL-004 v4.2,
     POL-COLL-007 v2.0, PRC-COLL-012 v1.4, REG-SUM-001 v2026.1 + QC annex)."
+  - "2026.10.2 (2026-10-04): province codes normalised before the Sunday / French-default rules (gold customer
+    province_code has 'Ont.', 'PQ', 'Quebec', 'B.C.' ...); time zone falls back by normalised province."
 
 sources:  # current versions only (reference_documents.csv: superseded_by is empty)
   - {doc_id: POL-COLL-001, version: "3.0", effective_date: "2026-01-15", title: Collections Contact Policy}
@@ -40,6 +42,9 @@ defaults:
   evening_start_local: "17:00"           # split for call_daytime / call_evening
   window_horizon_days: 14                # search this far ahead for the next permitted slot
   decision_time_local: "09:00"           # nightly decisions are made for the as-of day from 09:00 local
+  province_aliases: {"ALTA.": "AB", "B.C.": "BC", "MAN.": "MB", "N.B.": "NB", "NFLD.": "NL", "N.S.": "NS",
+                     "ONT.": "ON", "P.E.I.": "PE", "PQ": "QC", "QUE.": "QC", "QUEBEC": "QC", "QUÉBEC": "QC",
+                     "SASK.": "SK"}
   time_zone_by_province:
     NL: America/St_Johns
     NS: America/Halifax

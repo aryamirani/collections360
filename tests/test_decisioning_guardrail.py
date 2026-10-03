@@ -368,3 +368,25 @@ def test_candidates_subset_is_respected():
     assert "sms_payment_link" not in res.allowed_actions()
     assert "call_daytime" in res.allowed_actions()
     assert "email_payment_link" not in res.allowed_actions()
+
+
+# ------------------------------------------------------------------------------------------- province edge cases
+
+
+@pytest.mark.parametrize("raw,expected", [("PQ", "QC"), ("Quebec", "QC"), ("Ont.", "ON"), ("B.C.", "BC"),
+                                          ("Alta.", "AB"), ("on", "ON"), (None, None)])
+def test_province_aliases_are_normalised(raw, expected):
+    from decisioning.guardrail import province
+
+    assert province({"province_code": raw}) == expected
+
+
+def test_quebec_alias_still_gets_the_no_sunday_and_french_rules():
+    res = run(SUN_9, province_code="PQ", contact_rule_set=None, preferred_language=None, time_zone=None)
+    assert res.service_language == "FR" and res.time_zone == "America/Toronto"
+    assert str(res.get("call_daytime").window.day) == "2026-09-28"
+
+
+def test_province_falls_back_to_the_case_rule_set_and_bad_time_zone_to_province():
+    res = run(province_code=None, contact_rule_set="NL-STD-2026", time_zone="Mars/Olympus")
+    assert res.time_zone == "America/St_Johns"

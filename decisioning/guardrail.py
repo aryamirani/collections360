@@ -30,7 +30,11 @@ import yaml
 
 from api.schemas import AS_OF_DATE, BlockedAction, ContactWindow, RuleTraceItem
 from decisioning.actions import ACTIONS, ROUTE_ACTIONS, all_actions
-from decisioning.context import load_case_context, make_context  # noqa: F401  (re-exported)
+from decisioning.context import (  # noqa: F401  (re-exported)
+    load_case_context,
+    make_context,
+    normalise_province,
+)
 
 REPO = Path(__file__).resolve().parents[1]
 RULES_PATH = REPO / "governance" / "policy_rules" / "contact_rules.yaml"
@@ -260,16 +264,22 @@ def scope_actions(scope: str, candidates: Iterable[str]) -> list[str]:
     return out
 
 
-def resolve_time_zone(ctx: dict, rb: RuleBook) -> str:
+def resolve_time_zone(ctx: dict, rb: RuleBook | None = None) -> str:
+    """Customer's own zone; invalid or missing -> by (normalised) province -> America/Toronto."""
     tz = ctx.get("time_zone")
     if tz:
         try:
-            ZoneInfo(tz)
+            ZoneInfo(str(tz))
         except (ValueError, KeyError, OSError):
             tz = None
         else:
-            return tz
-    return rb.defaults.get("time_zone_by_province", {}).get(ctx.get("province_code") or "", "America/Toronto")
+            return str(tz)
+    rb = rb or load_rules()
+    return rb.defaults.get("time_zone_by_province", {}).get(province(ctx) or "", "America/Toronto")
+
+
+def province(ctx: dict) -> str | None:
+    return normalise_province(ctx.get("province_code"), ctx.get("contact_rule_set"))
 
 
 def default_now_local(ctx: dict, rb: RuleBook | None = None) -> datetime:
@@ -463,8 +473,8 @@ def service_language(ctx: dict, rb: RuleBook) -> tuple[str, str]:
         return "FR", "preferred_language='FR'"
     if str(ctx.get("language_of_service") or "").upper() == "FR":
         return "FR", "language_of_service='FR'"
-    if not pref and ctx.get("province_code") in rb.provincial.get("french_by_default", []):
-        return "FR", f"no preferred language and province {ctx.get('province_code')} defaults to French"
+    if not pref and province(ctx) in rb.provincial.get("french_by_default", []):
+        return "FR", f"no preferred language and province {province(ctx)} defaults to French"
     return "EN", f"preferred_language='{pref or 'unknown'}': service in English"
 
 
@@ -518,7 +528,7 @@ def _time_rules(ctx: dict, rb: RuleBook) -> _TimeRules:
     pol_start = _hhmm(d.get("permitted_call_start_local", "07:00"), "07:00")
     pol_end = _hhmm(d.get("permitted_call_end_local", "21:00"), "21:00")
     start, end = max(start, pol_start), min(end, pol_end)  # never wider than the policy
-    prov = ctx.get("province_code") or ""
+    prov = province(ctx) or ""
     no_sunday_prov = prov in rb.provincial.get("sunday_calls_not_permitted", [])
     sunday_ok = _consent(ctx.get("sunday_contact_permitted")) and not no_sunday_prov
     if no_sunday_prov:
