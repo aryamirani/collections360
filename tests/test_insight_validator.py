@@ -1,8 +1,13 @@
 """sqlglot validator: read-only, allow-listed tables, no PII/protected columns."""
 
+from pathlib import Path
+
 import pytest
 
-from insight.validator import validate_sql
+SCHEMA_JSON = Path(__file__).resolve().parents[1] / "maple_data" / "maple_collections_release" / "schema" / "schema.json"
+pytestmark = pytest.mark.skipif(not SCHEMA_JSON.exists(), reason="dataset not downloaded (maple_data/ absent)")
+
+from insight.validator import validate_sql  # noqa: E402
 
 ALLOWED = {"collections_cases", "contact_history", "promises_to_pay", "agents", "customers", "card_accounts"}
 

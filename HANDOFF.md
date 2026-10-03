@@ -12,7 +12,7 @@ This is the living handoff doc for **Collections360** (team TooManyCooks, CIBC h
 |---|---|---|
 | 1. Data Product Factory (bronze/silver/gold, identity resolution, DQ report, data contract) | Arya | in progress (see §5) |
 | 2. Insight and NLP (scope guard, NL→SQL, RAG, `run_benchmark.py`) | Arya | in progress |
-| Glue (governance tags, secure views, app shell, API interfaces, CI) | Arya | in progress |
+| Glue (governance tags, secure views, app shell, API interfaces, CI) | Arya | **done** (see `docs/handoff/glue.md`) |
 | 3. Feature Store (structured + text features, Feast, parity test, LLM text extraction) | **Naman** | not started: picks up from this doc |
 | 4. Models and Decisioning (guardrail, hardship safeguard, LightGBM, optimiser, explanations, human review, backtest) | **Shardul** | not started: picks up from this doc |
 
@@ -59,6 +59,18 @@ cd maple_data && unzip maple_collections_release.zip
 
 _Updated as work lands. Newest first._
 
+- **3 Oct ~18:30 IST: Glue DONE** (details in `docs/handoff/glue.md`). CI is green and every step is now blocking.
+  - `governance/column_tags.yaml` covers 1,419 columns: 18 protected, 47 proxies, 65 blocked from decisions.
+  - `governance/roles.yaml` (7 roles) + `views.py` (per-role masked views).
+  - `contracts/c360_customer.yaml` (DC-COLL-360, 65 columns, Q1–Q10 with SQL; check with `make contract-check`).
+  - FastAPI `api/`, Streamlit `app/` (6 pages), Makefile, CI.
+  - Run: `make api`, `make app`, `make help`.
+- **Interfaces for Naman (L3) and Shardul (L4).** Full detail in `docs/handoff/glue.md` §5–6.
+  - **Naman:** write `features/feature_list.yaml` (`features:` list with `feature_name, entity, family, source: [table.column], decision_allowed: yes|safeguard_only|no, owner`). CI blocks protected/proxy features and requires hardship features to be `safeguard_only`.
+  - **Shardul:** create `decisioning/nba.py` with `recommend(case_id, as_of) -> NBAResponse` (`api/schemas.py`); the API `/nba/{case_id}` and the agent desktop pick it up automatically.
+    - Optional plug points: `decisioning/plan.py: nightly_plan(team_id)`, `decisioning/review.py: supervisor_queue()`, `decisioning/replay.py: replay(entry)`.
+    - Decision log: `api.decision_log` → `data/decisions/decision_log.jsonl`. `ACTION_CATALOGUE` has a 0–5 pressure level for the monotone hardship test.
+    - His UI areas: the NBA card, Team lead, Supervisor, and Audit → fairness.
 - **3 Oct ~18:10 IST: L2 built** (details in `docs/handoff/layer2_insight.md`).
   - Interface: `from insight import answer, recompile, AnswerCard`; `answer(question, role)` never raises.
   - Routes: certified-metric templates (14 of 15 metrics), LLM NL→SQL with a sqlglot validator, BM25 policy RAG with gold-style citations, case look-up over transcripts, ops/incident questions, and a scope guard (rules → LLM router → heuristic fallback).
