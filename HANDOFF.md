@@ -1,0 +1,80 @@
+# HANDOFF: read this first
+
+This is the living handoff doc for **Collections360** (team TooManyCooks, CIBC hackathon build phase). If you are a teammate's AI assistant picking up this repo, read this file, then `PLAN.md`, then the area notes in `docs/handoff/` for the layer you are working on.
+
+**Deadline: 4 Oct 2026, 9:00 PM IST. Commits after that are ignored.** Extra benchmark questions drop at 7:00 PM IST on 4 Oct.
+
+---
+
+## 1. Who owns what
+
+| Layer | Owner | Status |
+|---|---|---|
+| 1. Data Product Factory (bronze/silver/gold, identity resolution, DQ report, data contract) | Arya | in progress (see §5) |
+| 2. Insight and NLP (scope guard, NL→SQL, RAG, `run_benchmark.py`) | Arya | in progress |
+| Glue (governance tags, secure views, app shell, API interfaces, CI) | Arya | in progress |
+| 3. Feature Store (structured + text features, Feast, parity test, LLM text extraction) | **Naman** | not started: picks up from this doc |
+| 4. Models and Decisioning (guardrail, hardship safeguard, LightGBM, optimiser, explanations, human review, backtest) | **Shardul** | not started: picks up from this doc |
+
+The full task list per layer is in `PLAN.md` §6, and the timeline is in §7.
+
+## 2. Rules (non-negotiable)
+
+- **No protected attributes in decisions:** gender, marital status, citizenship, household, newcomer, accessibility, vulnerability, accent, plus our proxies: age/age_band, `fsa_income_index`, `urban_rural`, child-benefit deposits, voice features. The tag list is in `governance/column_tags.yaml`. They may be used **only** for offline fairness tests.
+- Every decision shown to an agent has a plain-English reason. A human can review anything that affects a customer. Financial hardship must be flagged.
+- **Commits:** plain messages, **no Claude/AI co-author lines** (AI usage is disclosed in the README at the end). Each teammate commits their own work under their own GitHub account.
+- **Never commit data.** `maple_data/` and `data/` are gitignored.
+- Use the snapshot date **2026-09-28** as "today" everywhere, never the wall clock.
+
+## 3. Environment
+
+```bash
+uv sync                       # Python 3.12 venv in .venv (machine python is 3.14: don't use it)
+cp .env.example .env          # set ANTHROPIC_API_KEY
+# dataset (already downloaded on Arya's machine; ~9.4 GB)
+uv run hf download nuxsh/maple-collections-hackathon --repo-type dataset --local-dir maple_data --exclude "maple_collections_voice.zip"
+cd maple_data && unzip maple_collections_release.zip
+```
+
+- **Raw data root:** `maple_data/maple_collections_release/` (`data/`, `files/`, `labels/`, `schema/`, `DATA_DICTIONARY.xlsx`)
+- **LLM models:** `claude-sonnet-5-5` (Layer 2 reasoning/SQL) and `claude-haiku-4-5` (bulk extraction, use the Batches API)
+- **Machine limits (Arya's Mac: 8 GB RAM, 8 cores):** set DuckDB `memory_limit` to 3 GB or less and threads to 4 or fewer per process. Develop on samples and run full jobs one at a time.
+- **DuckDB file locking:** only one process can hold a `.duckdb` file for writing, so layers exchange data through **Parquet files under `data/`**, not a shared DB file. Services open DuckDB in-memory, or read-only after the build.
+
+## 4. Data layout and interfaces
+
+| Path | Written by | What |
+|---|---|---|
+| `data/bronze/<table>/` | L1 | raw → Parquet, plus `batch_id`, `record_hash`, `extract_ts` |
+| `data/silver/<table>.parquet` | L1 (dbt) | typed, deduped, standardised, schema drift mapped |
+| `data/identity/` | L1 | `party_records`, `match_pairs`, `identity_crosswalk`, `steward_queue` |
+| `data/gold/` | L1 | `c360_customer`, `case_360`, `contact_events` |
+| `data/dq/dq_issues.parquet` | L1 | issue register → `docs/data_quality_report.md` |
+| `data/features/` | L3 (Naman) | offline store; SQLite online store |
+| `data/decisions/` | L4 (Shardul) | decision log |
+
+**Planned contracts** (PLAN.md §5): `governance/column_tags.yaml`, `contracts/c360_customer.yaml`, Pydantic `NBAResponse` / `AnswerCard` in `api/schemas.py`. These are updated as built (see §5).
+
+## 5. Status board
+
+_Updated as work lands. Newest first._
+
+- **3 Oct 12:50 IST.** Repo created (private: github.com/aryamirani/collections360). Dataset downloaded. Env set up (`uv`, Python 3.12). Starting the Arya-owned build: L1 silver + DQ, L1 identity, L2 insight + benchmark, and glue (governance, contract, app shell), run as parallel workstreams.
+
+## 6. Key facts about the data (read before writing SQL)
+
+- **Five source systems, no shared customer key:**
+  - CRM `customers.crm_customer_id` (1.02M records for 1M people, so some people have 2 CRM records)
+  - Cards `card_accounts.src_customer_ref`
+  - Lending `loan_accounts.src_customer_ref`
+  - Core banking 10-digit CIF in `deposit_accounts.src_customer_ref`, `external.bank_subject_ref` and `bureau_history.bank_subject_ref`
+  - Collections `collections_cases.coll_customer_ref` (a CRM ID), plus `crm_customer_id` on contact_history, promises_to_pay and agent_notes
+- **Read IDs as text.** The CIF has leading zeros. `NA` is a real outcome code, and notes contain literal `N/A`, so don't let CSV readers turn them into null.
+- **Benchmark traps** (from `labels/benchmark_dev_answers.csv` trap notes):
+  - From 26 Sep, `contact_history.channel` moved to `channel_v2`, so always use `coalesce(channel_v2, channel)`.
+  - `account_monthly_snapshot.month_end_date` comes in several formats (`%Y-%m-%d`, `%d/%m/%Y`, `%Y%m%d`).
+  - `dpd` is missing in ~8% of rows, and `dpd_bucket` is inconsistent with `dpd` in ~4%.
+  - Superseded document versions exist (e.g. SCR-MID-STD-EN v1.0 vs v2.0, FAQ vs POL-COLL-004 v4.2), and the current version wins.
+  - FSA is a planted proxy for protected grounds.
+- **Benchmark:** 35 questions in `data/benchmark_questions.csv` (dev and test splits). Gold answers and SQL for dev questions are in `labels/benchmark_dev_answers.csv`. The submission format is in `labels/benchmark_answers_template.csv` (`question_id,answer,sql_or_sources,refused`). Some questions must be refused.
+- **Text NLP labels:** `labels/agent_notes_labels_public_500.csv` and `labels/call_transcripts_labels_public_500.csv`.
