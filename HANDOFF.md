@@ -59,6 +59,14 @@ cd maple_data && unzip maple_collections_release.zip
 
 _Updated as work lands. Newest first._
 
+- **3 Oct ~17:45 IST: L1 bronze + silver + DQ DONE** (full data). Details in `docs/handoff/layer1_silver.md`.
+  - Bronze: 31 tables, 68M rows, row counts match the README.
+  - Silver: `data/silver/<t>.parquet` with source column names, proper types and a `dq_flags` array per row. Read it via `ingest/views.py::register_silver_views(con, raw_parity=False)`.
+  - dbt: 64 models, PASS 168 / WARN 13 / ERROR 0.
+  - DQ report: `docs/data_quality_report.md` (45 issues, with record counts).
+  - Run everything: `uv run python -m ingest.pipeline` (~12 min). Run dbt from the repo root, because dbt-duckdb can't handle the apostrophe in the path.
+  - **The organisers' gold answers use RAW semantics** (they include duplicate contacts and miss one date format). The benchmark path therefore uses `raw_parity=True` views, and the DQ-corrected figure goes in the answer card's caveat.
+  - **In progress:** gold `c360_customer` / `case_360` / `contact_events` (dbt, building on silver + identity).
 - **3 Oct ~17:40 IST: L1 identity resolution DONE**, run on the full data in 7 min on the Mac. Details in `docs/handoff/layer1_identity.md`.
   - 3.2M source records → **1,017,474 golden ids**. 63k of them span all 5 systems.
   - Auto-link (p ≥ 0.95) precision **99.961%**, recall 99.739%, measured against in-data ground truth that matching never uses.
