@@ -404,8 +404,7 @@ These may only lower pressure (monotone test).
 
 ## Gaps / next steps
 
-- **N8: done (commit c1fb5fc).** `text_insights` is a dbt source; gold `c360_customer` now carries text hardship (`hardship_source` = `text_note`/`text_call`, `hardship_evidence_quote`) and a `cease_requested_text` review flag. 5,410 customers gained `hardship_flag` from text.
-  (`hardship_source = 'text'` when it is the only source, `hardship_evidence_ref = source_id`), then `make data-push`.
+- **N8: done (commit c1fb5fc).** `text_insights` is a dbt source; gold `c360_customer` now carries text hardship (`hardship_source` = `text_note`/`text_call`, `hardship_evidence_quote`) and a `cease_requested_text` review flag. 5,410 customers gained `hardship_flag` from text. Republish with `make data-push` after Layer 4's final changes.
 - Optional: more decision points per case (open + 14 d) if Layer 4 wants mid-case training rows (see train / serve
   note).
 - `transactions.returned_flag` is never true in this release, so NSF / PAD failures come from
