@@ -4,7 +4,8 @@
 
 Each decision feature has a template that states the customer's own value in words an agent can check against the
 C360 ("Kept 3 of 4 past promises", "Bureau score 612, down 41 points in 6 months"). The direction comes from the
-sign of the feature's contribution to P(cure within 30 days): "makes a payment more likely" / "less likely".
+sign of the feature's contribution to the model's probability (a promise or payment on the recommended contact, or a
+cure within 30 days when no contact is recommended): "makes a payment more likely" / "less likely".
 Only `decision_allowed: yes` features reach this module (the model never sees safeguard-only or protected ones).
 """
 
@@ -121,6 +122,10 @@ TEMPLATES: dict[str, tuple[str, str]] = {
 }
 
 NO_HISTORY = {"pct", "signed", "signed_pct"}  # NULL = no history; not worth a reason
+# Data-freshness and volume bookkeeping: they move the score but are not something an agent can act on or explain
+# to a customer, so they are never shown as a reason (the next-strongest feature is used instead).
+NOT_A_REASON = {"ams_days_since_snapshot", "bureau_days_since_pull", "card_statements_due_6m",
+                "loan_instalments_due_180d", "text_docs_90d", "accounts_in_case_count", "entry_dpd"}
 
 
 def _missing(v: Any) -> bool:
@@ -153,15 +158,14 @@ def feature_text(name: str, value: Any) -> str | None:
 
 
 def direction(contribution: float) -> str:
-    return "makes a payment within 30 days more likely" if contribution > 0 else \
-        "makes a payment within 30 days less likely"
+    return "makes a payment more likely" if contribution > 0 else "makes a payment less likely"
 
 
 def shap_reasons(contrib: dict[str, float], values: dict[str, Any], k: int = 3) -> list[ReasonCode]:
     """Top-k features by |contribution| that have a sayable value -> ReasonCode (code R_MODEL_<FEATURE>)."""
     out: list[ReasonCode] = []
     for name, c in sorted(contrib.items(), key=lambda kv: -abs(kv[1])):
-        if name == "bias" or abs(c) < 1e-3:
+        if name == "bias" or name in NOT_A_REASON or abs(c) < 1e-3:
             continue
         text = feature_text(name, values.get(name))
         if not text:

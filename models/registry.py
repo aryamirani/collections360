@@ -50,17 +50,18 @@ class Model:
         """Model input in training order and dtypes (unknown columns ignored, missing ones NULL)."""
         if isinstance(rows, dict):
             rows = [rows]
-        df = rows if isinstance(rows, pd.DataFrame) else pd.DataFrame(rows)
-        out = pd.DataFrame(index=df.index)
+        if isinstance(rows, pd.DataFrame):
+            rows = rows.to_dict("records")
+        cols: dict[str, object] = {}
         for f in self.features:
-            col = df[f] if f in df else pd.Series([None] * len(df), index=df.index)
+            vals = [r.get(f) for r in rows]
             if f in self.categories:
                 known = set(self.categories[f])
-                vals = [str(v) if pd.notna(v) and str(v) in known else None for v in col.astype(object)]
-                out[f] = pd.Categorical(vals, categories=self.categories[f])
+                cols[f] = pd.Categorical([str(v) if v is not None and not _isnan(v) and str(v) in known else None
+                                          for v in vals], categories=self.categories[f])
             else:
-                out[f] = pd.to_numeric(col, errors="coerce").astype(float)
-        return out
+                cols[f] = np.array([_float(v) for v in vals], dtype=float)
+        return pd.DataFrame(cols)
 
     def raw(self, rows) -> np.ndarray:
         return np.asarray(self.booster.predict(self.frame(rows)), dtype=float)
@@ -78,6 +79,19 @@ class Model:
         """TreeSHAP contributions in log-odds per feature (+ 'bias'); rows sum to the raw log-odds."""
         c = np.asarray(self.booster.predict(self.frame(rows), pred_contrib=True), dtype=float)
         return pd.DataFrame(c, columns=[*self.features, "bias"])
+
+
+def _isnan(v) -> bool:
+    return isinstance(v, float) and v != v  # noqa: PLR0124  NaN check without numpy on scalars
+
+
+def _float(v) -> float:
+    if v is None:
+        return np.nan
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return np.nan
 
 
 def model_path(name: str, version: str | None = None) -> Path | None:
