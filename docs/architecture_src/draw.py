@@ -26,8 +26,8 @@ OUT_DIR = Path(__file__).resolve().parents[1]
 STATUS = {
     "L1": ("BUILT", "built"),
     "L2": ("BUILT", "built"),
-    "L3": ("IN PROGRESS  Naman", "wip"),
-    "L4": ("IN PROGRESS  Shardul", "wip"),
+    "L3": ("BUILT", "built"),
+    "L4": ("BUILT", "built"),
 }
 
 # ----------------------------------------------------------------------------- style
@@ -207,8 +207,6 @@ text(lx + 80.5, 4.2, "data flow", size=5.2, ha="left", va="center")
 line([(lx + 96, 4.2), (lx + 102, 4.2)], color=FEEDBACK, dashed=True)
 arrow((lx + 100, 4.2), (lx + 104, 4.2), color=FEEDBACK, head=2.4)
 text(lx + 105.5, 4.2, "feedback", size=5.2, ha="left", va="center")
-ax.add_patch(FancyBboxPatch((lx + 120, 3.0), 6.5, 2.4, boxstyle="round,pad=0,rounding_size=0.5", fc="white", ec=THEMES["L3"]["ec"], lw=0.8, ls=DASH))
-text(lx + 127.8, 4.2, "in progress", size=5.2, ha="left", va="center")
 
 # ============================================================================= sources
 XL, XR = 4.0, 286.0
@@ -355,21 +353,21 @@ layer_frame("L3", L3_X0, L2_Y, L3_X1 - L3_X0, L2_H, "LAYER 3  FEATURE STORE", su
 b0, b1 = L3_X0 + 3, L3_X1 - 3
 wC = (b1 - b0 - 4.0) / 2
 node("sf", b0, rAy, wC, rAh, "Structured features",
-     "delinquency trend, payments, PTP\nhistory, cash flow, bureau, contact\nhistory; as-of dates only",
-     None, theme="L3", dashed=True)
+     "92 features: delinquency, payments,\npromises, cash flow, bureau, contact\nhistory; strictly before as-of",
+     None, theme="L3")
 node("tf", b0 + wC + 4, rAy, wC, rAh, "Text features",
-     "hardship likelihood + evidence quote,\nstated reason, promise, dispute,\ncomplaint, sentiment",
-     "rules + low-cost LLM (planned)", theme="L3", dashed=True, badges=(AI,))
+     "hardship level + evidence quote,\nstated reason, promise, dispute,\ncomplaint, cease, sentiment",
+     "rules (EN/FR), scored on 500+500 labels", theme="L3")
 reg_y, reg_h = rBy, 14.5
 node("reg", b0, reg_y, b1 - b0, reg_h, "Feature registry: one definition for training and serving",
      "owner, family, sources; decision_allowed = yes / safeguard_only / no\n"
      "protected attributes + proxies = no (CI blocks the build);\nhardship-derived = safeguard_only",
-     None, theme="L3", dashed=True)
+     None, theme="L3")
 on_y, on_h = reg_y + reg_h + 4.2, 14.0
 node("off", b0, on_y, wC, on_h, "Offline store",
-     "Parquet / DuckDB, as-of history\nfor training and backtests", None, theme="L3", dashed=True)
+     "Parquet / DuckDB: 367k cases at\ncase open, labels, time split", None, theme="L3")
 node("onl", b0 + wC + 4, on_y, wC, on_h, "Online store",
-     "SQLite (demo), Redis (production);\nnightly test: online = offline", None, theme="L3", dashed=True)
+     "SQLite: 96k open cases (<1 ms);\nparity test: online = offline", None, theme="L3")
 for k in ("sf", "tf"):
     cx_ = NODES[k][0] + NODES[k][2] / 2
     arrow((cx_, rAy + rAh), (cx_, reg_y))
@@ -396,37 +394,36 @@ cw = (c1 - c0 - 5 * cg) / 6
 cx6 = [c0 + i * (cw + cg) for i in range(6)]
 q1y, q1h = L4_Y + 5.2, 16.8
 node("trg", cx6[0], q1y, cw, q1h, "Trigger",
-     "nightly plan for every open\ncase; real time when an agent\nopens a case or a call arrives", None,
-     theme="L4", dashed=True)
+     "nightly plan for every open\ncase; real time when an agent\nopens a case (p95 < 200 ms)", None,
+     theme="L4")
 node("gr", cx6[1], q1y, cw, q1h, "1. Policy guardrail",
-     "versioned rules: stay, cease,\nconsent, hours, caps, language,\nrepresentatives", "rules engine, no AI", theme="L4",
-     dashed=True)
+     "versioned rules: stay, cease,\nconsent, hours, caps, language,\nrepresentatives", "rules engine, no AI", theme="L4")
 node("mdl", cx6[2], q1y, cw, q1h, "2. Predictive models",
-     "P(cure), P(roll forward), P(PTP\nkept), P(contact | slot);\nisotonic-calibrated", "LightGBM", theme="L4",
-     dashed=True, badges=(AI,))
+     "P(cure in 30 days); P(response |\naction) per contact; isotonic-\ncalibrated; RPC by local hour", "LightGBM",
+     theme="L4", badges=(AI,))
 node("opt", cx6[3], q1y, cw, q1h, "3. NBA optimiser",
-     "value = expected recovery minus\ncost and friction, within agent\nand channel capacity", "greedy, then OR-Tools",
-     theme="L4", dashed=True, badges=(AI,))
+     "value = expected recovery minus\ncost and pressure friction, within\nagent and channel capacity", "greedy",
+     theme="L4", badges=(AI,))
 node("exp", cx6[4], q1y, cw, q1h, "4. Explanation card",
-     "top-3 reason codes (SHAP) as\nplain-English templates, rule\ntrace, hardship evidence quote",
-     "optional LLM sentence", theme="L4", dashed=True, badges=(AI,))
+     "top-3 reason codes (TreeSHAP) as\nplain-English templates, rule\ntrace, why-not, evidence quote",
+     "no LLM on this path", theme="L4", badges=(AI,))
 node("log", cx6[5], q1y, cw, q1h, "Decision log",
      "feature snapshot, model and rule\nversions, human decision;\nany decision can be replayed",
-     "append-only, replayable", theme="L4", dashed=True)
+     "append-only, replayable", theme="L4")
 for a, b in [("trg", "gr"), ("gr", "mdl"), ("mdl", "opt"), ("opt", "exp")]:
     arrow(right(a), left(b))
 q2y, q2h = q1y + q1h + 3.6, 13.0
 node("saf", cx6[0], q2y, 2 * cw + cg, q2h, "Hardship safeguard",
      "financial-hardship signals can only lower pressure: supportive actions,\n"
      "rule-checked hardship programmes, specialist agent. Never raise it.",
-     None, theme="L4", dashed=True, badges=(HUMAN,))
+     None, theme="L4", badges=(HUMAN,))
 node("hum", cx6[2], q2y, 3 * cw + 2 * cg, q2h, "5. Human review (Streamlit / FastAPI)",
      "Agent: accept / modify / reject with a reason (real time)\n"
      "Team lead: signs off the nightly plan before any SMS or email\n"
      "Supervisor: settlements, hardship plans, legal, stop-contact",
-     None, theme="L4", dashed=True, badges=(HUMAN,))
+     None, theme="L4", badges=(HUMAN,))
 node("exe", cx6[5], q2y, cw, q2h, "6. Execute",
-     "dialler, SMS, email, app push\n(approved actions only)", None, theme="L4", dashed=True)
+     "dialler, SMS, email, app push\n(approved actions only; simulated)", None, theme="L4")
 # guardrail -> safeguard, safeguard -> human review, explanation -> human review, human -> execute, execute -> log
 gxc = NODES["gr"][0] + cw / 2
 arrow((gxc, q1y + q1h), (gxc, q2y))
