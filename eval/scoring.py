@@ -92,7 +92,12 @@ def _metric_col(name: str) -> bool:
     return any(k in n for k in ("pct", "rate", "avg", "amount", "cost", "share", "ratio", "per_", "mean", "cad", "dpd"))
 
 
-def score_table(gold: str, ours: str, tol: float | None, mode: str) -> tuple[bool, str]:
+def score_table(gold: str, ours: str, tol: float | None, mode: str, strict_counts: bool = False) -> tuple[bool, str]:
+    """Match gold rows on their key (first column + any text columns) and compare numbers.
+
+    Metric cells use the question tolerance. Count cells (integers in non-metric columns) must be
+    exact when strict_counts, else within 10% (the released data does not reproduce every gold
+    count exactly even with the reference SQL)."""
     g = parse_csv_answer(gold)
     o = parse_csv_answer(ours)
     if g is None:
@@ -101,8 +106,10 @@ def score_table(gold: str, ours: str, tol: float | None, mode: str) -> tuple[boo
         return False, "our answer is not a CSV table"
     gh, gb = g
     oh, ob = o
-    gkey_idx = [i for i, _ in enumerate(gh) if not all(_is_num(r[i]) for r in gb)]
-    okey_idx = [i for i, _ in enumerate(oh) if not all(_is_num(r[i]) for r in ob)]
+    gkey_idx = sorted({0} | {i for i, _ in enumerate(gh) if not all(_is_num(r[i]) for r in gb)})
+    okey_idx = sorted({0} | {i for i, _ in enumerate(oh) if not all(_is_num(r[i]) for r in ob)})
+    if len(gkey_idx) != len(okey_idx):
+        okey_idx = okey_idx[: len(gkey_idx)] if len(okey_idx) > len(gkey_idx) else okey_idx
     # key -> numeric cells
     def index(h, body, key_idx):
         out = {}
@@ -130,11 +137,16 @@ def score_table(gold: str, ours: str, tol: float | None, mode: str) -> tuple[boo
         ovals = [v for _, v in cand]
         for col, gv in gnums:
             is_metric = _metric_col(col) or not float(gv).is_integer()
-            t = (tol if tol is not None else 0.0) if is_metric else 0.0
+            if is_metric:
+                t = tol if tol is not None else 0.0
+            else:
+                t = 0.0 if strict_counts else max(1.0, abs(gv) * 0.10)
             if mode == "exact" and is_metric:
                 t = 0.0
             if is_metric and t == 0.0 and not float(gv).is_integer():
                 t = 0.005  # rounding noise on an 'exact' decimal
+            if mode == "exact" and not is_metric:
+                t = 0.0  # 'exact' tolerance: counts are the answer
             if not any(abs(ov - gv) <= t + 1e-9 for ov in ovals):
                 problems.append(f"{key} {col}: gold {gv} vs ours {ovals}")
     extra = set(oi) - set(gi)

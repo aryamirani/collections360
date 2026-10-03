@@ -33,6 +33,7 @@ class Intent(BaseModel):
     filters: list[Filter] = Field(default_factory=list)
     dimensions: list[str] = Field(default_factory=list, description="group-by columns/expressions")
     time: TimeWindow | None = None
+    params: dict[str, Any] = Field(default_factory=dict, description="metric parameters, e.g. cure_within_days")
     certified: bool = Field(default=False, description="SQL compiled from the certified metric template")
 
 
