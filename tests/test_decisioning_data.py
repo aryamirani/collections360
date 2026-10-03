@@ -47,7 +47,9 @@ def test_demo_recommendation():
     from decisioning.nba import recommend
 
     r = recommend(DEMO_CASE)
-    assert not r.is_placeholder and r.model_version is None
+    from decisioning.scorer import models_available
+
+    assert not r.is_placeholder and (r.model_version is None) == (not models_available())
     assert r.case_id == DEMO_CASE and r.golden_customer_id == DEMO_CUSTOMER
     assert r.hardship.flag and r.hardship.safeguard_applied and r.hardship.specialist_routing
     assert "HP-LOAN-RED3" in r.hardship.eligible_programs
@@ -139,3 +141,32 @@ def test_batch_context_loader_equals_single_case_loader(con):
     assert set(batch) == set(ids)
     for cid in ids[:15] + [DEMO_CASE]:
         assert load_case_context(cid) == batch[cid], cid
+
+
+def test_model_scorer_keeps_hardship_monotone(con):
+    """With the trained models ranking actions, turning a hardship signal on never raises the recommended pressure."""
+    from decisioning.actions import pressure
+    from decisioning.context import load_case_contexts
+    from decisioning.nba import HARDSHIP_KEYS_OFF, decide, online_features
+    from decisioning.safeguard import load_programs
+    from decisioning.scorer import models_available
+    from decisioning.timing import rpc_by_hour
+
+    if not models_available():
+        pytest.skip("models not trained (make train)")
+    ids = [r[0] for r in con.execute(f"""SELECT case_id FROM {_q(paths()['case_360'])} WHERE is_open
+                                         ORDER BY hash(case_id) LIMIT 80""").fetchall()]
+    rates, programs = rpc_by_hour(), load_programs()
+    checked = 0
+    for cid, ctx in load_case_contexts(ids).items():
+        ctx["_features"] = online_features(cid)
+        if not ctx["_features"]:
+            continue
+        off = {**ctx, **HARDSHIP_KEYS_OFF}
+        on = {**off, "case_hardship_flag": True, "case_hardship_source": "agent_coded"}
+        p_off = pressure(decide(off, programs=programs, rpc_rates=rates).chosen.action)
+        p_on = pressure(decide(on, programs=programs, rpc_rates=rates).chosen.action)
+        p_real = pressure(decide(ctx, programs=programs, rpc_rates=rates).chosen.action)
+        assert p_on <= p_off and p_real <= p_off, cid
+        checked += 1
+    assert checked >= 50
