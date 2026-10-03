@@ -318,6 +318,8 @@ Each person commits their own layer's work under their own GitHub account (teamw
 
 ## 7. Timeline: clock times, IST
 
+> **Status 4 Oct 02:30:** Arya's layers (1, 2, glue) are done. The live schedule and per-person checklists for the rest of 4 Oct are in `HANDOFF.md` §5, §6, §7b, which supersede the table below.
+
 **Approach:** get one real customer working end to end through all four layers by **10 PM on 3 Oct**, then replace each stub with the real component. Long jobs (full Splink run, LLM batch, training) run **overnight** while people sleep in shifts.
 
 | When | Arya: L1 Data | Arya: L2 Insight + glue | Naman: L3 Features + text | Shardul: L4 Decisioning | Checkpoint |

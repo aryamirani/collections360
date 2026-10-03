@@ -12,8 +12,8 @@ Living handoff doc for **Collections360** (team TooManyCooks, CIBC hackathon bui
 gh repo clone aryamirani/collections360 && cd collections360
 gh auth login            # if not already: needed to pull the prebuilt data release
 make bootstrap           # env + raw (HuggingFace) + prebuilt gold/identity/dq (release) + local silver + L2 cache
-cp .env.example .env     # then set ANTHROPIC_API_KEY (Layer 2 LLM path, Layer 3 text extraction)
-make test                # ~170 tests
+cp .env.example .env     # optional: an LLM key (see §7). Without one, Layer 2 runs offline (rules + certified metrics)
+make test                # ~345 tests with data (CI runs ~170 without data)
 make app                 # Streamlit on :8501 (role selector in the sidebar)
 make api                 # FastAPI on :8000 (/docs)
 ```
@@ -41,8 +41,8 @@ make api                 # FastAPI on :8000 (/docs)
 | 1. Data Product Factory | Arya | **Done.** Bronze → silver (dbt) → gold C360, identity resolution + steward feedback, DQ report, drift monitor, data contract |
 | 2. Insight and NLP | Arya | **Done.** Dev 20/21 with the LLM (gpt-oss-120b on DeepInfra), 17/21 offline. p50 ~4.5 s / p95 ~10 s. Per-role rules. `submission/benchmark_answers.csv` covers all 35 questions |
 | Glue: governance, contract, API, app, CI | Arya | **Done.** Placeholders wired for Naman and Shardul |
-| 3. Feature Store (structured + text features, Feast, parity test, LLM text extraction) | **Naman** | **Ready to start.** See §5 |
-| 4. Models and Decisioning (guardrail, hardship safeguard, models, optimiser, explanations, review, backtest) | **Shardul** | **Ready to start.** See §6 |
+| 3. Feature Store (structured + text features, one definition, parity test) | **Naman** | **To do.** Checklist in §5 |
+| 4. Models and Decisioning (guardrail, hardship safeguard, model, NBA + explanations, human review, backtest) | **Shardul** | **To do.** Checklist in §6 |
 
 ## 2. Rules (non-negotiable)
 
@@ -56,7 +56,7 @@ make api                 # FastAPI on :8000 (/docs)
 
 ## 3. Environment and machine notes
 
-- Python 3.12 via `uv` (`uv sync`). LLM models: `claude-sonnet-5-5` (reasoning/SQL) and `claude-haiku-4-5` (bulk extraction; use the Batches API).
+- Python 3.12 via `uv` (`uv sync`). LLM: `openai/gpt-oss-120b-Turbo` via DeepInfra (Arya's key, small budget; see §7). There is no Anthropic key.
 - **8 GB laptop limits:** DuckDB `memory_limit` 3 GB or less, threads 4 or fewer. Develop on samples and run full-data jobs one at a time.
 - **DuckDB locking:** layers exchange data through **Parquet under `data/`**. Only dbt writes `data/warehouse.duckdb`. Everyone else uses in-memory DuckDB over Parquet.
 - **dbt** must be run from the repo root (`uv run dbt build --project-dir dbt --profiles-dir dbt`).
@@ -82,44 +82,52 @@ make api                 # FastAPI on :8000 (/docs)
 - Bureau / external: `system='core' AND source_key=lpad(bank_subject_ref,10,'0')`
 - Accounts: via `account_crosswalk`
 
-## 5. Naman: Layer 3 (Feature Store) starting point
+## 5. Naman: what's left (Layer 3, Feature Store)
 
-Brief: `PLAN.md` §6 "Layer 3" + "Layer 3 text features". The interface contract is in `docs/handoff/glue.md` §5.
+**What the organisers require for Layer 3:** "Features from structured data and from text or voice. One definition used for both training and live scoring."
 
-1. **Feature list:** write `features/feature_list.yaml` (`features:` list; each entry has `feature_name, entity, family, source: [table.column], decision_allowed: yes|safeguard_only|no, owner`).
-   - CI (`tests/test_governance.py`) blocks protected/proxy sources and requires hardship-derived features to be `safeguard_only`.
-2. **Structured features** come from **history tables only**, as-of the decision date: `account_monthly_snapshot` (quarter-end snapshots), `contact_history`/`contact_events`, `promises_to_pay`, `bureau_history`, `salary_credit_history`, `transactions`, `card_statements`, `loan_instalments`. Use silver Parquet.
-   - **Never use current-state case columns for training** (leakage).
-3. **Text features:** use `agent_notes` (760k) + `call_transcripts` (25k, JSON turns in `files/transcripts/`).
-   - Evaluate on `labels/agent_notes_labels_public_500.csv` and `labels/call_transcripts_labels_public_500.csv`.
-   - Layer 2 already has a rule-based transcript fact extractor that matches 400/500 public labels: `insight/case_lookup.py`. Reuse it.
-   - Write `data/features/text_insights.parquet` (`note_id, case_id, golden_customer_id, hardship_prob, evidence_quote, stated_reason, ptp_amount, ptp_date, dispute, complaint, cease_request, sentiment, extractor_version, note_ts`).
-4. **Serving:** offline store (Parquet) + online store (SQLite) with **one feature definition**, plus a parity test.
-5. **Hook back into gold:** join `text_insights` into the gold C360 hardship evidence (`dbt/models/gold/int_c360_activity.sql`; ask Arya or edit it carefully).
-6. Makefile target `features` runs `features/build.py` if present.
+Brief: `PLAN.md` §6 "Layer 3". Interface contract: `docs/handoff/glue.md` §5. Nothing in `features/` exists yet; everything below is yours.
 
-## 6. Shardul: Layer 4 (Models and Decisioning) starting point
+| # | Task | Done when |
+|---|---|---|
+| N1 | `features/feature_list.yaml`: every feature with `feature_name, entity, family, source: [table.column], decision_allowed: yes\|safeguard_only\|no, owner` | `make test-governance` passes (CI blocks protected/proxy sources; hardship-derived features must be `safeguard_only`) |
+| N2 | **Feature definitions in one place** (`features/definitions.py` or a Feast repo), used by both the offline and online paths. Families: delinquency & payments, promises, cash flow & bureau, contactability (PLAN §6 has the list) | One function/SQL per feature; no copy-paste between offline and online |
+| N3 | **Offline store:** point-in-time training set, one row per `(case_id, as_of_date)` from **history tables only** (`account_monthly_snapshot`, `contact_events`, `promises_to_pay`, `bureau_history`, `salary_credit_history`, `transactions`, `card_statements`, `loan_instalments`; silver/gold Parquet) → `data/features/offline/*.parquet` | No current-state case columns as features (leakage); label `cure_30d` included (agree on it with Shardul) |
+| N4 | **Online store:** latest values per case → `data/features/online.sqlite`; `get_online_features(case_id) -> dict` | Returns in under 50 ms for a case id |
+| N5 | **Parity test** `tests/test_features_parity.py`: offline as-of today == online for a sample of cases | Test passes. This is the demo proof of "one definition" |
+| N6 | **Text features** → `data/features/text_insights.parquet` (`note_id/transcript_id, case_id, golden_customer_id, hardship_flag/prob, evidence_quote, stated_reason, ptp_amount, ptp_date, dispute, complaint, cease_request, sentiment, extractor_version, note_ts`) from `agent_notes` + `call_transcripts` | Evaluated on `labels/*_public_500.csv` (P/R reported). Reuse `insight/case_lookup.py` (its rules reproduce 400/500 transcript labels). Rules first: the LLM budget is tiny (§7) |
+| N7 | `features/build.py` so `make features` builds everything | Runs end to end from a fresh `make bootstrap` |
+| N8 | Tell Arya when `text_insights` exists; Arya joins it into gold hardship evidence (`dbt/models/gold/int_c360_activity.sql`) | Gold `hardship_source='llm_flag'/'text'` populated |
+| N9 | `docs/handoff/layer3_features.md` + update §1/§9 of this file; your lines in README "AI tools used" + "Who built what" | A teammate's AI can continue from your doc |
 
-Brief: `PLAN.md` §6 "Layer 4". The interface contract is in `docs/handoff/glue.md` §6.
+**Suggested timing (4 Oct):** N1–N4 + training set to Shardul **by ~13:00**, N5–N6 by ~15:00, freeze at 17:00.
 
-1. **Recommendation function:** create `decisioning/nba.py` with `recommend(case_id, as_of) -> NBAResponse` (model in `api/schemas.py`). The API `/nba/{case_id}` and the Streamlit agent desktop pick it up automatically and stop showing the placeholder.
-2. **Optional plug points:** `decisioning/plan.py: nightly_plan(team_id)` (team-lead approval page), `decisioning/review.py: supervisor_queue()`, `decisioning/replay.py: replay(entry)`.
-   - The decision log is append-only: `api.decision_log` → `data/decisions/decision_log.jsonl`.
-   - `ACTION_CATALOGUE` (pressure level 0–5) supports the monotone hardship test.
-3. **Guardrail inputs** are in gold `c360_customer` (consents, `contact_restrictions`, permitted hours, language) and `case_360`. Capacity: `agent_shifts`, `channel_capacity`. Costs: `unit_cost_cad`. Baseline: `nba_recommendation_last`, `model_scores`. Randomised cells: `collections_cases.assignment_method/test_cell`.
-4. **Training features** come from Naman's offline store (agree on the entity/as-of keys with him). Labels: cure within 30 days of `case_open_date` (see PLAN.md primary metric).
-5. **Your UI areas:** the NBA card on the agent desktop, Team lead, Supervisor, and the Audit → fairness tab. Makefile targets: `train`, `nba`.
+## 6. Shardul: what's left (Layer 4, Models and Decisioning)
 
-## 7. Arya: remaining items
+**What the organisers require for Layer 4:** "A working model or agent for your use case. A plain-English explanation of each decision. A point where a human reviews or overrides." The rules also say: every decision shown to an agent has a plain-English reason; no protected attributes in decisions; flag financial hardship.
 
-- [x] README (`README.md`) + final architecture diagram (`docs/architecture.png/.pdf`, source `docs/architecture_src/draw.py`)
-- [x] Layer 2 per-role enforcement (`insight/roles.py`), latency harness (`eval/latency.py`)
-- [x] Steward decisions fed back into identity (`make identity-steward`), drift monitor (`make drift`, `docs/drift_report.md`)
-- [x] LLM provider: DeepInfra (OpenAI-compatible) with a disk cache + hard spend cap. Details below
-- [x] Layer 2 latency: model `openai/gpt-oss-120b-Turbo` (reasoning low); router skipped when the rules are confident. p50 ~4.5 s, p95 ~10 s
-- [x] All 35 benchmark questions answered with the LLM and committed (`submission/benchmark_answers.csv`), 6 refusals; README + diagram updated with the model
-- [ ] 4 Oct 19:00: `make benchmark QUESTIONS=<new file>` on the extra questions; commit before 20:30
-- [ ] Join Naman's `text_insights` into gold; deck + video (team)
+Brief: `PLAN.md` §6 "Layer 4". Interface contract: `docs/handoff/glue.md` §6. The UI and API are already wired to placeholders; nothing in `decisioning/` or `models/` exists yet.
+
+| # | Task | Done when |
+|---|---|---|
+| S1 | **Guardrail** `decisioning/guardrail.py` + versioned rules in `governance/policy_rules/*.yaml` (cease/stay/deceased, representative-only, dispute, consents, permitted hours, contact caps, language; `national_dncl_flag` is NOT a blocker). Inputs: gold `c360_customer` (consents, `contact_restrictions`, permitted hours, language) + `case_360` | Outputs allowed actions + a rule trace; one unit test per rule |
+| S2 | **Hardship safeguard**: financial hardship limits the case to supportive actions and routes to a specialist. Uses `ACTION_CATALOGUE` pressure levels (0–5) in `api/schemas.py`. **No vulnerability/accessibility columns** (organiser-protected) | `tests/test_decisioning_monotone.py`: flipping any hardship signal never raises pressure |
+| S3 | **Model** `models/train.py` (`make train`): LightGBM P(cure within 30 days) on Naman's training set, time split, calibrated; optional P(roll), P(PTP kept) | AUC + Brier score + calibration reported; model + version saved; no protected/proxy features (CI) |
+| S4 | **`decisioning/nba.py: recommend(case_id, as_of) -> NBAResponse`**: guardrail → safeguard → score allowed actions → pick (greedy by expected value − cost) → explanation | Agent desktop + `/nba/{case_id}` show a real recommendation (the placeholder disappears automatically) with `explanation`, top-3 `reasons` (SHAP → plain-English templates), `blocked_actions` + `rule_trace`, `alternatives` ("why not X"), hardship evidence |
+| S5 | **Human review**: agent accept/modify/reject (already wired to `data/decisions/decision_log.jsonl`); `decisioning/plan.py: nightly_plan(team_id)` for the team-lead approval page; `decisioning/review.py: supervisor_queue()` | Team lead approves the plan before any (simulated) SMS/email; supervisor queue shows hardship plans/settlements |
+| S6 | **Evaluation for the deck**: backtest vs incumbent `nba_recommendation_last` on random-assignment cases; fairness check with protected attributes offline only (model_risk) | Numbers in `docs/handoff/layer4_decisioning.md` |
+| S7 | `docs/handoff/layer4_decisioning.md` + update §1/§9 here; your lines in README "AI tools used" + "Who built what" | A teammate's AI can continue from your doc |
+
+**Suggested timing (4 Oct):** S1–S2 now (they don't need Naman), S3–S4 once the training set lands (~13:00), working in the app **by ~15:00**, freeze 17:00. If features are late, train first on gold `case_360` + `c360_customer` snapshot columns as a stopgap and swap later.
+
+## 7. Arya: status (all buildable work done) and LLM budget
+
+**Done:** Layer 1 (bronze → silver → identity + steward feedback → gold, DQ report, drift monitor, data contract), Layer 2 (dev 20/21, refusals, per-role rules, benchmark CSV for all 35 questions), glue (governance, API, app, CI), data handover, README + architecture diagram.
+
+**Left for Arya:**
+- [ ] **19:00**: extra benchmark questions → `make benchmark QUESTIONS=<new file>` → check → commit **before 20:30**
+- [ ] Join Naman's `text_insights` into gold when it lands (N8), then `make data-push`
+- [ ] Final README pass ("AI tools used", "Who built what"); submit the form by 20:45
 
 **LLM provider (Layer 2):**
 - There is no Anthropic key. Arya's **DeepInfra** key is in Arya's local `.env` only, with about $4 of credit. **Don't burn it.**
@@ -128,6 +136,17 @@ Brief: `PLAN.md` §6 "Layer 4". The interface contract is in `docs/handoff/glue.
 - Every response is cached in `data/cache/llm/`, so re-runs are free. Spend is logged in `data/llm_spend.json`, with a hard cap `LLM_BUDGET_USD` (default 2.50). Over the cap, Layer 2 falls back to offline answers.
 - Force offline: `INSIGHT_OFFLINE=1`. Tests never make real calls.
 - Teammates without a key get the offline path, which still works end to end.
+
+## 7b. Team schedule for 4 Oct (deadline 21:00 IST; commits after 21:00 are ignored)
+
+| Time | Who | What |
+|---|---|---|
+| now–13:00 | Naman / Shardul | N1–N4 (features + training set) / S1–S2 (guardrail + safeguard) |
+| 13:00–17:00 | Naman / Shardul | N5–N6 (parity, text) / S3–S5 (model, `recommend()`, review flow); Arya integrates and tests |
+| **17:00** | all | **Feature freeze.** Only fixes after this. `make test` green |
+| 17:00–19:00 | all | Record the demo video on real data (≤ 5 min, PLAN §8 script) and finish the deck (≤ 10 slides, PDF) |
+| 19:00–20:15 | Arya | Extra benchmark questions → run unchanged → commit CSV |
+| 20:15–20:45 | all | README final, last commit by 20:30, submit the form |
 
 ## 8. Key facts about the data (read before writing SQL)
 
@@ -154,9 +173,10 @@ Brief: `PLAN.md` §6 "Layer 4". The interface contract is in `docs/handoff/glue.
 
 ## 9. Log (newest first)
 
+- **4 Oct ~02:30.** Arya's buildable work is complete; CI green. This doc now has per-person checklists for Naman (§5) and Shardul (§6) and today's team schedule (§7b).
 - **4 Oct ~02:00.** Layer 2 is final for now: gpt-oss-120b on DeepInfra, dev 20/21, ~5 s typical answer. Fixed BQ-014 (outcome window measured from the assignment date) and BQ-015 (small-group suppression only for groups that could identify people). Benchmark CSV regenerated. LLM spend $0.35 of the $2.50 cap. 345 tests pass.
 - **4 Oct ~01:10.** README and architecture diagram are final. Layer 2 now enforces per-role rules and runs on DeepInfra with a spend cap: dev 20/21, $0.04 spent. Steward decisions feed back into identity (`make identity-steward`), and the drift monitor (`make drift`) flags INC-0923, REL-0926 and INC-0914. 316 tests pass.
-- **3 Oct ~20:30.** Made the repo self-contained. `make bootstrap` gets raw data from HuggingFace, prebuilt gold/identity/dq from GitHub release `data-v1` (48 MB chunks, because the upload link is slow and flaky), and builds silver locally (deterministic). This doc was restructured for handover. Stashed (`git stash list`): an unfinished, untested steward-feedback change to `identity/` from a stopped agent.
+- **3 Oct ~20:30.** Made the repo self-contained. `make bootstrap` gets raw data from HuggingFace, prebuilt gold/identity/dq from GitHub release `data-v1` (48 MB chunks, because the upload link is slow and flaky), and builds silver locally (deterministic). This doc was restructured for handover. 
 - **3 Oct ~19:15.** Gold built (`c360_customer`, `case_360`, `contact_events`). Contract Q1–Q10 pass, pytest 169 passed. API and app serve from gold. Details in `docs/handoff/layer1_gold.md`.
 - **3 Oct ~18:30.** Glue done: governance tags/roles/views, `contracts/c360_customer.yaml`, FastAPI, Streamlit (6 pages), Makefile, CI (green, blocking). Details in `docs/handoff/glue.md`.
 - **3 Oct ~18:10.** Layer 2 built: `insight.answer(question, role)`. Offline dev score 17/21 (5/8 held out). All 12 dev gold SQL reproduce exactly. Details in `docs/handoff/layer2_insight.md`.
