@@ -4,7 +4,18 @@
     {
       "name": "c360-app",
       "runtimeExecutable": "uv",
-      "runtimeArgs": ["run", "streamlit", "run", "app/Home.py", "--server.port", "8501", "--server.headless", "true"],
+      "runtimeArgs": [
+        "run",
+        "streamlit",
+        "run",
+        "app/Home.py",
+        "--server.port",
+        "8501",
+        "--server.headless",
+        "true",
+        "--theme.base",
+        "light"
+      ],
       "port": 8501
     }
   ]
