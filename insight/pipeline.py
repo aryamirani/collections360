@@ -14,10 +14,11 @@ import re
 import time
 
 from insight import config
+from insight import roles as R
 from insight.catalog import get_catalog
 from insight.formatting import jsonable, rows_to_csv
 from insight.models import AnswerCard, Source
-from insight.scope_guard import CASE_ID, REFUSAL_LABELS, guard
+from insight.scope_guard import CASE_ID, REFUSAL_LABELS, GuardDecision, guard
 
 CAVEAT_RULES = [
     (re.compile(r"\bcurrent_bucket\b(?!_derived)"), "current_bucket is the recorded bucket; ~4% of cases disagree with "
@@ -58,10 +59,15 @@ def _describe(columns: list[str], rows: list[list]) -> str:
             f"({lo[metric_i]}).")
 
 
-def _refusal_card(question: str, role: str, d, t0: float) -> AnswerCard:
+def _refusal_card(question: str, role: str, d, t0: float, access: R.Access | None = None) -> AnswerCard:
     label = REFUSAL_LABELS.get(d.category or "out_of_scope", "outside scope")
+    reason = d.reason or ""
+    if access is not None and d.category in ("protected_ground", "bulk_pii", "write_request"):
+        reason = f"{reason} {R.rule_text(access, d.category)}".strip()  # name the role rule that applies
+    if access is not None and d.category in ("protected_ground", "bulk_pii", "write_request", "role_policy"):
+        R.audit(access, question, "out_of_scope", True, {"category": d.category})
     return AnswerCard(question=question, role=role, route="out_of_scope", answer_text=f"Refuse: {label}",
-                      summary=d.reason or "", refused=True, refusal_reason=d.reason, refusal_category=d.category,
+                      summary=reason, refused=True, refusal_reason=reason, refusal_category=d.category,
                       guard_trace=d.trace, freshness={"snapshot_date": config.SNAPSHOT_ISO},
                       timings_ms={"total": _now_ms(t0)})
 
@@ -103,6 +109,7 @@ def _metric(question: str, role: str, card: AnswerCard) -> AnswerCard:
     card.caveats = caveats
     card.timings_ms.update(res.timings_ms)
     _suppress_small_groups(card, role)
+    _protected_notes(card, question)
     _dq_compare(card)
     return card
 
@@ -140,10 +147,32 @@ _COUNT_COL = re.compile(r"^(n|count|cnt|num_\w+|\w*_count|cases|open_cases|promi
                         r"customers|rpcs|payments|disputes|complaints|offers|agents|records|rows)$", re.I)
 
 
+def _group_floor(role: str) -> int:
+    """Smallest group shown: k=5 for every role (the benchmark gold has a group of 8); the role's own
+    min_group_size (roles.yaml) when it may read protected attributes, so fairness cuts stay >= 10."""
+    try:
+        acc = R.for_role(role)
+    except R.UnknownRole:
+        return config.K_ANON
+    return max(config.K_ANON, acc.min_group_size) if acc.protected_aggregate else config.K_ANON
+
+
+def _protected_notes(card: AnswerCard, question: str) -> None:
+    """Caveat + audit line when a role read protected attributes / proxies (model_risk fairness analysis)."""
+    prot = R.touches_protected(card.sql)
+    if not prot:
+        return
+    acc = R.current()
+    card.caveats.append(f"Protected attribute(s) {', '.join(prot)} were used in aggregate for fairness analysis only "
+                        f"(role {acc.role}; roles.yaml purpose: {acc.policy.get('purpose', 'fairness_testing_and_audit_only')}). "
+                        f"Groups with fewer than {_group_floor(acc.role)} records are suppressed. Not for decisions.")
+    R.audit(acc, question, card.route, False, {"protected_columns": prot})
+
+
 def _suppress_small_groups(card: AnswerCard, role: str) -> None:
-    """k-anonymity for aggregates shown to non-agent roles: blank metric cells of groups with count < k."""
-    k = config.K_ANON
-    if role == "agent" or not card.rows or len(card.columns) < 2 or len(card.rows) < 2:
+    """k-anonymity for aggregates: blank metric cells of groups with count < k (every role)."""
+    k = _group_floor(role)
+    if not card.rows or len(card.columns) < 2 or len(card.rows) < 2:
         return
     cidx = [i for i, c in enumerate(card.columns) if _COUNT_COL.match(c)]
     if not cidx:
@@ -215,6 +244,9 @@ def _case(question: str, card: AnswerCard) -> AnswerCard:
     if not m:
         card.answer_text = "Please give a case id (CS-YYYY-NNNNNN)."
         return card
+    v = R.case_scope_violation(R.current(), m.group(0))
+    if v is not None:
+        raise v
     r = summarise_case(m.group(0))
     card.answer_text = r.answer_text
     if r.transcript_id:
@@ -251,13 +283,31 @@ def _incident(question: str, role: str, card: AnswerCard) -> AnswerCard:
     return card
 
 
-def answer(question: str, role: str = "analyst", use_llm: bool = True) -> AnswerCard:
-    """Answer one question. Never raises: errors are reported on the card."""
+def answer(question: str, role: str = "analyst", use_llm: bool = True, agent_id: str | None = None,
+           team_id: str | None = None) -> AnswerCard:
+    """Answer one question as `role`. Never raises: errors are reported on the card.
+
+    agent_id / team_id identify the signed-in agent / team lead; roles whose row scope is own_queue / own_team
+    (governance/roles.yaml) can only look up cases assigned to them."""
     t0 = time.time()
     question = (question or "").strip()
-    d = guard(question, role, use_llm=use_llm and config.has_api_key())
-    if d.refused:
+    try:
+        access = R.for_role(role, agent_id, team_id)
+    except R.UnknownRole as e:
+        d = GuardDecision(True, "role_policy", f"{e}. Roles are defined in governance/roles.yaml.", trace=["role:unknown"])
         return _refusal_card(question, role, d, t0)
+    token = R.set_current(access)
+    try:
+        return _answer(question, access, use_llm, t0)
+    finally:
+        R.reset_current(token)
+
+
+def _answer(question: str, access: R.Access, use_llm: bool, t0: float) -> AnswerCard:
+    role = access.role
+    d = guard(question, role, use_llm=use_llm and config.has_api_key(), access=access)
+    if d.refused:
+        return _refusal_card(question, role, d, t0, access)
     route = d.route or "metric_sql"
     card = AnswerCard(question=question, role=role, route=route, guard_trace=d.trace)
     try:
@@ -271,6 +321,9 @@ def answer(question: str, role: str = "analyst", use_llm: bool = True) -> Answer
             card = _incident(question, role, card)
         else:
             card = _metric(question, role, card)
+    except R.RoleViolation as e:  # the role's policy forbids what was asked (aggregate-only, scope, columns, tables)
+        return _refusal_card(question, role, GuardDecision(True, e.category, e.reason, trace=d.trace + [
+            f"role:{role}:{e.category}"]), t0, access)
     except Exception as e:  # never crash the caller
         card.error = f"{type(e).__name__}: {str(e)[:300]}"
         if not card.answer_text:
@@ -284,7 +337,20 @@ def recompile_card(card: AnswerCard) -> AnswerCard:
     from insight.nl2sql import recompile
 
     t0 = time.time()
-    res = recompile(card.intent)
+    try:
+        access = R.for_role(card.role)
+    except R.UnknownRole:
+        access = R.Access("analyst")
+    token = R.set_current(access)
+    try:
+        res = recompile(card.intent)
+    except R.RoleViolation as e:
+        new = card.model_copy(deep=True)
+        new.refused, new.refusal_category, new.refusal_reason = True, e.category, e.reason
+        new.summary = e.reason
+        return new
+    finally:
+        R.reset_current(token)
     new = card.model_copy(deep=True)
     new.sql = res.sql
     new.columns = res.columns

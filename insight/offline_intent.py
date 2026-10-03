@@ -52,6 +52,14 @@ DIMENSIONS = [
     (r"by product", "product_type"),
 ]
 
+# Only offered to a role that may read protected attributes in aggregate (model_risk); every other role's SQL is
+# rejected by the validator even if these dimensions are compiled.
+PROTECTED_DIMENSIONS = [
+    (r"gender|\bsex\b", "gender"), (r"marital", "marital_status"), (r"citizenship", "citizenship"),
+    (r"newcomer", "newcomer"), (r"age band|age group", "age_band"), (r"household size", "household_size"),
+    (r"accessibility", "accessibility"), (r"vulnerab\w*", "vulnerability"), (r"urban[_ /-]rural", "urban_rural"),
+]
+
 TIME_COL = {"cure_rate": "case_open_date", "hardship_rate": "case_open_date"}
 
 
@@ -93,20 +101,25 @@ UNSUPPORTED = re.compile(r"\bpilot\b|certified|\bagents? (who|that|with)\b|do ag
 
 
 def parse_intent(question: str) -> Intent | None:
+    from insight import roles
+
+    protected_ok = roles.current().protected_aggregate
+    dimensions = DIMENSIONS + (PROTECTED_DIMENSIONS if protected_ok else [])
     q = question.lower()
-    if UNSUPPORTED.search(q) and not re.search(r"champion|challenger", q):
+    if UNSUPPORTED.search(q.replace("age band", "age_band") if protected_ok else q) \
+            and not re.search(r"champion|challenger", q):
         return None
     metric = next((mid for mid, pat in METRIC_PATTERNS if re.search(pat, q)), None)
     if metric is None:
         return None
     dims = []
-    for pat, dim in DIMENSIONS:
+    for pat, dim in dimensions:
         if re.search(pat, q) and dim not in dims:
             dims.append(dim)
     # every "by <x>" phrase must map to a known dimension, otherwise do not guess
     for m in re.finditer(r"\bby ((?:the )?[a-z_-]+(?: [a-z_-]+)?)", q):
         phrase = "by " + m.group(1)
-        if not any(re.search(pat, phrase) for pat, _ in DIMENSIONS) and not re.search(
+        if not any(re.search(pat, phrase) for pat, _ in dimensions) and not re.search(
                 r"by (the )?end of|by \d|by (the )?(due|snapshot)", phrase):
             return None
     if metric == "delinquency_rate" and "product_type" in dims:
@@ -164,7 +177,7 @@ def offline_answer_sql(question: str):
         return None
     try:
         sql = compile_any(intent)
-        cols, rows, tables, executed = run_sql(sql)
+        cols, rows, tables, executed = run_sql(sql)  # raises roles.RoleViolation (a PermissionError): not swallowed
     except (CompileError, ValueError):
         return None
     from insight.nl2sql import exclusion_alternative

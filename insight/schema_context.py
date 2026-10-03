@@ -107,10 +107,10 @@ def _desc_map(table: str) -> dict[str, tuple[str, str]]:
     return out
 
 
-def table_block(table: str, with_hints: bool = True) -> str:
+def table_block(table: str, with_hints: bool = True, blocked: set | dict | None = None) -> str:
     cat = get_catalog()
     schema = load_schema()[table]
-    blocked = blocked_columns()
+    blocked = blocked_columns() if blocked is None else blocked
     descs = _desc_map(table)
     cols = cat.columns.get(table) or list(descs)
     hints = value_hints().get(table, {}) if with_hints else {}
@@ -156,8 +156,27 @@ RELATIONSHIPS = """Join keys:
 - card/loan/deposit accounts use their own system customer refs (src_customer_ref): no direct key to CRM."""
 
 
-@lru_cache(maxsize=1)
-def full_schema_text() -> str:
+def _identity_block(access) -> str:
+    from insight.catalog import identity_tables
+
+    cat = get_catalog()
+    lines = []
+    for t in identity_tables(access):
+        lines.append(f"### {t} (Layer 1 identity output; identifier value columns are not exposed)")
+        lines += [f"- {c}" for c in cat.identity[t]]
+    return "\n".join(lines)
+
+
+@lru_cache(maxsize=8)
+def full_schema_text(role: str | None = None) -> str:
+    """Schema text for the SQL prompt. With `role`, columns the role may not query are omitted and the
+    table list follows its roles.yaml allow-list (data_steward also gets the identity views)."""
+    access = blocked = None
+    if role:
+        from insight import roles
+
+        access = roles.for_role(role)
+        blocked = set(roles.blocked_for(role))
     parts = [RELATIONSHIPS, ""]
     order = ["collections_cases", "contact_history", "promises_to_pay", "agents", "case_assignment_history",
              "card_accounts", "loan_accounts", "deposit_accounts", "account_monthly_snapshot", "offers",
@@ -166,9 +185,11 @@ def full_schema_text() -> str:
              "agent_shifts", "channel_capacity", "ops_events", "code_lookups", "geo_reference", "qa_checklist",
              "reference_documents", "metric_definitions", "voice_samples"]
     for t in order + [t for t in table_names() if t not in order]:
-        if t in table_names():
-            parts.append(table_block(t))
+        if t in table_names() and (access is None or access.table_allowed(t)):
+            parts.append(table_block(t, blocked=blocked))
             parts.append("")
+    if access is not None and access.tables != "*":
+        parts.append(_identity_block(access))
     return "\n".join(parts)
 
 

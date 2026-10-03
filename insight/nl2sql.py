@@ -15,9 +15,10 @@ from dataclasses import dataclass, field
 from pydantic import BaseModel, Field
 
 from insight import config
-from insight.catalog import get_catalog, table_names
+from insight.catalog import get_catalog, identity_tables, table_names
 from insight.metrics import SPECS, CompileError, compile_intent, metric_catalog_text
 from insight.models import Filter, Intent, TimeWindow
+from insight import roles
 from insight.schema_context import full_schema_text
 from insight.validator import validate_sql
 
@@ -108,7 +109,8 @@ RULES = f"""Business rules and data conventions (apply them; they encode known d
     readable label. Cap long-tailed count dimensions (e.g. least(x, 3) labelled as 3+) so groups stay meaningful.
 13. Never select direct identifiers or protected attributes (names, phones, emails, addresses, DOB, gender,
     marital status, citizenship, age, FSA/postal codes, vulnerability, accent...): they are not in the schema and the
-    validator rejects them. Never use SELECT * on base tables. One SELECT statement only (CTEs allowed).
+    validator rejects them (exception: when the role note says protected attributes are readable in aggregate for
+    fairness analysis, group by them but never list customers). Never use SELECT * on base tables. One SELECT statement only (CTEs allowed).
 14. Avoid the 1M-row customers table unless a customer-profile attribute is really needed (it has 1.02M CRM
     records for 1M people). Prefer case-level columns.
 15. Explain non-obvious interpretation choices in `assumptions` (one line each)."""
@@ -172,17 +174,20 @@ def _code_lookups_text() -> str:
     return "Code lookups: " + " | ".join(f"{t}: " + "; ".join(v) for t, v in out.items())
 
 
-_SYSTEM_CACHE: list[str] | None = None
+_SYSTEM_CACHE: dict[str, list[str]] = {}
 
 
-def system_prompt() -> list[str]:
-    global _SYSTEM_CACHE
-    if _SYSTEM_CACHE is None:
-        _SYSTEM_CACHE = [
+def system_prompt(access: roles.Access | None = None) -> list[str]:
+    """Stable cached prefix. Roles with the same readable columns share one prefix (provider-side caching):
+    the schema text omits the columns the role may not query."""
+    access = access or roles.current()
+    key = roles.schema_profile(access)
+    if key not in _SYSTEM_CACHE:
+        _SYSTEM_CACHE[key] = [
             SYSTEM_HEAD + "\n\n" + RULES + "\n\n" + metric_catalog_text() + "\n\n" + _code_lookups_text()
-            + "\n\n" + EXAMPLES + "\n\n## Schema\n" + full_schema_text()
+            + "\n\n" + EXAMPLES + "\n\n## Schema\n" + full_schema_text(access.role)
         ]
-    return _SYSTEM_CACHE
+    return _SYSTEM_CACHE[key]
 
 
 @dataclass
@@ -218,9 +223,14 @@ def plan_to_intent(plan: SqlPlan) -> Intent:
 
 
 def run_sql(sql: str) -> tuple[list[str], list[list], list[str], str]:
-    """Validate + execute. Returns (columns, rows, tables, executed_sql). Raises ValueError on validation error."""
-    v = validate_sql(sql, set(table_names()))
+    """Validate (for the current role) + execute. Returns (columns, rows, tables, executed_sql).
+    Raises roles.RoleViolation when the role's policy forbids the statement, ValueError on other validation errors."""
+    access = roles.current()
+    v = validate_sql(sql, set(table_names()) | set(identity_tables(access)), role=access)
     if not v.ok:
+        if v.violations:
+            cat, msg = v.violations[0]
+            raise roles.RoleViolation(cat, msg)
         raise ValueError("validation failed: " + "; ".join(v.errors))
     cols, rows, _ = get_catalog().query(v.sql, max_rows=config.MAX_RESULT_ROWS + 1)
     return cols, [list(r) for r in rows], v.tables, v.sql
@@ -229,12 +239,13 @@ def run_sql(sql: str) -> tuple[list[str], list[list], list[str], str]:
 def _plan(question: str, role: str, feedback: str | None, prev: SqlPlan | None) -> SqlPlan:
     from insight.llm import structured_call
 
-    user = f"Role: {role}\nQuestion: {question}"
+    access = roles.current()
+    user = f"{roles.prompt_note(access)}\nQuestion: {question}"
     if prev is not None and feedback:
         user += (f"\n\nYour previous SQL:\n{prev.sql}\n\nProblem: {feedback}\n"
                  "Return a corrected plan and SQL.")
     return structured_call(
-        system=system_prompt(), user=user, output_model=SqlPlan, model=config.MODEL_MAIN,
+        system=system_prompt(access), user=user, output_model=SqlPlan, model=config.MODEL_MAIN,
         effort=config.EFFORT_SQL, max_tokens=12000, tag="nl2sql")
 
 
@@ -249,6 +260,7 @@ def answer_sql(question: str, role: str = "analyst") -> SqlResult:
     tables: list[str] = []
     executed = ""
     attempts = 0
+    last_exc: Exception | None = None
     timings: dict[str, int] = {}
     for attempt in range(MAX_RETRIES + 1):
         attempts = attempt + 1
@@ -267,9 +279,12 @@ def answer_sql(question: str, role: str = "analyst") -> SqlResult:
             last_err = None
             break
         except Exception as e:  # validation or execution error -> retry with the message
+            last_exc = e
             last_err = str(e).splitlines()[0][:500]
             feedback = f"the SQL failed: {last_err}"
     if plan is None or last_err not in (None, "empty result"):
+        if isinstance(last_exc, roles.RoleViolation):
+            raise last_exc  # the role's policy forbids what was asked: surface as a refusal
         raise RuntimeError(f"could not produce a valid query: {last_err}")
 
     intent = plan_to_intent(plan)

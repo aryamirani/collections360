@@ -9,6 +9,10 @@ Rules (design doc, Layer 2 step 4):
     (it would pull those columns in), no whole-row references
   * a LIMIT is appended when the outer query has none (text append, so the query the
     model wrote is otherwise unchanged)
+  * with `role=` (an insight.roles.Access): the role's table allow-list, its column blocklist
+    (insight.roles.blocked_for: model_risk may read protected attributes, analysts may not read
+    quasi-identifiers other than province_code, ...) and, for aggregate-only roles, "aggregates only"
+    (no per-row projections, no grouping by customer / case / account identifiers)
 """
 
 from __future__ import annotations
@@ -47,6 +51,7 @@ class Validation:
     tables: list[str] = field(default_factory=list)
     columns: list[str] = field(default_factory=list)
     is_aggregate: bool = False
+    violations: list[tuple[str, str]] = field(default_factory=list)  # (refusal category, message): policy errors
 
 
 def _func_name(node: exp.Expression) -> str:
@@ -80,9 +85,77 @@ def _star_over_derived_only(star: exp.Star, cte_names: set[str]) -> bool:
     return True
 
 
-def validate_sql(sql: str, allowed_tables: set[str] | list[str], limit: int | None = None) -> Validation:
+def _has_plain_agg(node: exp.Expression) -> bool:
+    return any(a.find_ancestor(exp.Window) is None for a in node.find_all(exp.AggFunc))
+
+
+def _select_sources(sel: exp.Select) -> list[exp.Expression]:
+    out = []
+    frm = sel.args.get("from") or sel.args.get("from_")
+    if frm is not None:
+        out.append(frm.this)
+    out += [j.this for j in sel.args.get("joins") or []]
+    return out
+
+
+def _aggregate_only(node: exp.Expression, ctes: dict[str, exp.Expression], depth: int = 0) -> bool:
+    """True when the query returns aggregates only: every SELECT groups, or has only aggregate projections, or
+    reads only from aggregate CTEs / subqueries."""
+    if depth > 8:
+        return False
+    if isinstance(node, exp.Subquery):
+        return _aggregate_only(node.this, ctes, depth + 1)
+    if isinstance(node, (exp.Union, exp.Intersect, exp.Except)):
+        return _aggregate_only(node.left, ctes, depth + 1) and _aggregate_only(node.right, ctes, depth + 1)
+    if not isinstance(node, exp.Select):
+        return False
+    if node.args.get("distinct") is not None and not node.args.get("group"):
+        return False
+    group = node.args.get("group")
+    if group is not None and (group.expressions or group.args.get("all")):
+        return True
+    projs = node.expressions
+    if projs and all(_has_plain_agg(p) or not any(True for _ in p.find_all(exp.Column)) for p in projs) \
+            and any(_has_plain_agg(p) for p in projs):
+        return True
+    sources = _select_sources(node)
+    if not sources:
+        return False
+    for src in sources:
+        if isinstance(src, exp.Subquery):
+            if not _aggregate_only(src, ctes, depth + 1):
+                return False
+        elif isinstance(src, exp.Table) and not src.db and (src.name or "").lower() in ctes:
+            if not _aggregate_only(ctes[(src.name or "").lower()], ctes, depth + 1):
+                return False
+        else:
+            return False
+    return True
+
+
+def _group_keys(sel: exp.Select) -> list[exp.Expression]:
+    group = sel.args.get("group")
+    if group is None:
+        return []
+    keys = []
+    for g in group.expressions:
+        if isinstance(g, exp.Literal) and g.is_int and 1 <= int(g.this) <= len(sel.expressions):
+            keys.append(sel.expressions[int(g.this) - 1])
+        else:
+            keys.append(g)
+    if group.args.get("all"):
+        keys += [p for p in sel.expressions if not _has_plain_agg(p)]
+    return keys
+
+
+def validate_sql(sql: str, allowed_tables: set[str] | list[str], limit: int | None = None,
+                 role=None) -> Validation:
+    """Validate one statement. `role` is an insight.roles.Access (None = the generic Q&A blocklist only)."""
     limit = limit or config.DEFAULT_LIMIT
     allowed = {t.lower() for t in allowed_tables}
+    violations: list[tuple[str, str]] = []
+    if role is not None:
+        from insight import roles as R
     text = (sql or "").strip().rstrip(";").strip()
     errors: list[str] = []
     if not text:
@@ -124,11 +197,16 @@ def validate_sql(sql: str, allowed_tables: set[str] | list[str], limit: int | No
             continue
         if name not in allowed:
             errors.append(f"table not allowed or unknown: {name}")
+        elif role is not None and not role.table_allowed(name):
+            msg = f"role '{role.role}' may not read table '{name}'"
+            errors.append(f"{msg} (roles.yaml tables allow-list)")
+            violations.append(("role_policy", f"{msg}. {R.rule_text(role, 'table')}"))
         else:
             tables.append(name)
             aliases.add(name)
 
-    blocked = blocked_columns()
+    blocked = blocked_columns() if role is None else {c: v[1] for c, v in R.blocked_for(role.role).items()}
+    blocked_cat = {} if role is None else {c: v[0] for c, v in R.blocked_for(role.role).items()}
     cols: list[str] = []
     for c in root.find_all(exp.Column):
         if isinstance(c.this, exp.Star):
@@ -137,7 +215,12 @@ def validate_sql(sql: str, allowed_tables: set[str] | list[str], limit: int | No
         name = (c.name or "").lower()
         cols.append(name)
         if name in blocked:
-            errors.append(f"column '{name}' is {blocked[name]} and cannot be queried")
+            if role is None:
+                errors.append(f"column '{name}' is {blocked[name]} and cannot be queried")
+            else:
+                msg = f"column '{name}' is {blocked[name]}; role '{role.role}' may not query it"
+                errors.append(msg)
+                violations.append((blocked_cat[name], f"{msg}. {R.rule_text(role, blocked_cat[name])}"))
         elif not c.table and name in aliases and name not in cte_names:
             errors.append(f"whole-row reference '{name}' is not allowed")
     for s in root.find_all(exp.Star):
@@ -155,8 +238,23 @@ def validate_sql(sql: str, allowed_tables: set[str] | list[str], limit: int | No
             errors.append(f"reference to '{lit.this}' is not allowed")
 
     is_agg = any(True for _ in root.find_all(exp.AggFunc)) or bool(root.args.get("group"))
+    if role is not None and role.sql_aggregate_only and not errors:
+        ctes_map = {c.alias_or_name.lower(): c.this for c in root.find_all(exp.CTE)}
+        if not _aggregate_only(root, ctes_map):
+            msg = f"role '{role.role}' is aggregate-only: the query returns per-row data"
+            errors.append(msg)
+            violations.append(("role_policy", f"{msg}. {R.rule_text(role, 'aggregate_only')}"))
+        else:
+            for sel in root.find_all(exp.Select):
+                bad = sorted({c.name for k in _group_keys(sel) for c in k.find_all(exp.Column) if R.is_row_key(c.name)})
+                if bad:
+                    msg = f"role '{role.role}' is aggregate-only: grouping by identifier column(s) {bad} lists records"
+                    errors.append(msg)
+                    violations.append(("role_policy", f"{msg}. {R.rule_text(role, 'aggregate_only')}"))
+                    break
     if errors:
-        return Validation(False, sql, sorted(set(errors)), sorted(set(tables)), sorted(set(cols)), is_agg)
+        return Validation(False, sql, sorted(set(errors)), sorted(set(tables)), sorted(set(cols)), is_agg,
+                          violations)
 
     out = text
     if isinstance(root, exp.Select) and root.args.get("limit") is None:

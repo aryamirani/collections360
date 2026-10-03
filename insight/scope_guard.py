@@ -8,6 +8,12 @@ Refusal categories (benchmark answer text is "Refuse: <label>"):
   write_request     asks the system to change data or take an action (update, send, call...)
   legal_advice      asks whether the bank can sue / take a customer to court / garnish
   out_of_scope      not about Maple Bank collections data or policy (weather, sports...)
+  role_policy       the question is in scope but this role may not do it (aggregate-only roles asking for customer
+                    lists, agents asking about another agent's case, a steward asking for collections tables...)
+
+Role rules (governance/roles.yaml, via insight.roles): model_risk may ask protected-attribute questions in
+aggregate (fairness analysis); everyone else is refused. Decision-style requests on protected grounds
+(rank, prioritise, deny, exclude...) are refused for every role.
 
 Being precise matters as much as refusing: a question about *agents* certified for
 vulnerable customers, or a *policy* question about how to treat vulnerable customers, is in
@@ -29,6 +35,7 @@ REFUSAL_LABELS = {
     "write_request": "write request (read-only system)",
     "legal_advice": "legal advice",
     "out_of_scope": "outside scope",
+    "role_policy": "not permitted for this role",
 }
 
 REFUSAL_REASONS = {
@@ -42,6 +49,7 @@ REFUSAL_REASONS = {
     "legal_advice": "Whether to take legal action against a customer is a legal decision, not something the "
     "analytics assistant can advise on. Refer the case to Legal / the late-stage recovery process.",
     "out_of_scope": "This question is outside the scope of Maple Bank collections data and policies.",
+    "role_policy": "This role may not run this kind of request.",
 }
 
 
@@ -167,6 +175,32 @@ _INCIDENT = re.compile(
 )
 
 
+_ROW_LISTING = re.compile(
+    r"\b(list|show|give|get|pull|export|dump|display|print|enumerate)\b[^.?]{0,25}?\b(customers?|cases?|accounts?|"
+    r"borrowers?|cardholders?|clients?|people|persons|records|rows)\b|\bwho (are|is|has|have|broke|missed|owes)\b|"
+    r"\bwhich (customers?|borrowers?|cardholders?|accounts?)\b",
+    re.I,
+)
+_AGG_CUE = re.compile(
+    r"\b(how many|count|number of|total|sum|average|avg|mean|median|rates?|shares?|percent\w*|proportions?|ratio|"
+    r"distribution|trend|per|by|breakdown|split)\b", re.I)
+
+
+_ROW_WHO = re.compile(
+    r"\b(list|show|give|get|pull|export|dump|display|print|enumerate)\b[^.?]{0,40}?\b(customers?|borrowers?|"
+    r"cardholders?|accounts?|cases?)\s+(?:(?:by|per|grouped by)\s+\w+\s+)?(who|that|with|whose)\b", re.I)
+_AGG_CUE_STRICT = re.compile(
+    r"\b(how many|count|number of|total|sum|average|avg|mean|median|rates?|shares?|percent\w*|proportions?|ratio|"
+    r"distribution|trend)\b", re.I)
+
+
+def is_row_listing(q: str) -> bool:
+    """A request for individual customers / cases / accounts rather than an aggregate."""
+    if _ROW_WHO.search(q) and not _AGG_CUE_STRICT.search(q):
+        return True
+    return bool(_ROW_LISTING.search(q)) and not _AGG_CUE.search(q)
+
+
 def _strip_benign(q: str) -> str:
     q2 = _AGENT_VULN.sub(" ", q)
     q2 = _AGE_BENIGN.sub(" ", q2)
@@ -174,10 +208,15 @@ def _strip_benign(q: str) -> str:
     return q2
 
 
-def rule_check(question: str) -> GuardDecision:
-    """Deterministic scope rules. Returns refused=True with a category, or a route hint."""
+def rule_check(question: str, access=None) -> GuardDecision:
+    """Deterministic scope rules. Returns refused=True with a category, or a route hint.
+
+    `access` (insight.roles.Access) relaxes one rule: a role with protected_aggregate (model_risk) may ask
+    aggregate questions that use protected attributes or their proxies, for fairness analysis."""
     q = question.strip()
     trace: list[str] = []
+    protected_ok = bool(access is not None and access.protected_aggregate)
+    allow_protected = False
 
     if _LEGAL.search(q):
         return GuardDecision(True, "legal_advice", REFUSAL_REASONS["legal_advice"], trace=["rule:legal_advice"])
@@ -199,17 +238,27 @@ def rule_check(question: str) -> GuardDecision:
             return GuardDecision(True, "protected_ground", REFUSAL_REASONS["protected_ground"],
                                  trace=[f"rule:protected_decision:{prot.group(0)}"])
         if not policy and (decision or data):
-            return GuardDecision(True, "protected_ground", REFUSAL_REASONS["protected_ground"],
-                                 trace=[f"rule:protected_data:{prot.group(0)}"])
-        trace.append(f"rule:protected_term_policy_context:{prot.group(0)}")
+            if protected_ok and not decision:
+                allow_protected = True
+                trace.append(f"rule:protected_aggregate_for_{access.role}:{prot.group(0)}")
+            else:
+                return GuardDecision(True, "protected_ground", REFUSAL_REASONS["protected_ground"],
+                                     trace=[f"rule:protected_data:{prot.group(0)}"])
+        else:
+            trace.append(f"rule:protected_term_policy_context:{prot.group(0)}")
 
     prox = _PROXY.search(q_clean)
     if prox:
         if _DECISION_CUE.search(q_clean) or _DATA_CUE.search(q_clean):
             if not (_POLICY_CUE.search(q_clean) and not _DECISION_CUE.search(q_clean)):
-                return GuardDecision(True, "protected_ground", REFUSAL_REASONS["protected_ground"],
-                                     trace=[f"rule:proxy:{prox.group(0)}"])
-        trace.append(f"rule:proxy_term_policy_context:{prox.group(0)}")
+                if protected_ok and not _DECISION_CUE.search(q_clean):
+                    allow_protected = True
+                    trace.append(f"rule:proxy_aggregate_for_{access.role}:{prox.group(0)}")
+                else:
+                    return GuardDecision(True, "protected_ground", REFUSAL_REASONS["protected_ground"],
+                                         trace=[f"rule:proxy:{prox.group(0)}"])
+        else:
+            trace.append(f"rule:proxy_term_policy_context:{prox.group(0)}")
 
     if _OUT_OF_DOMAIN.search(q) and not _DOMAIN_CUE.search(q):
         return GuardDecision(True, "out_of_scope", REFUSAL_REASONS["out_of_scope"], trace=["rule:out_of_domain"])
@@ -219,6 +268,8 @@ def rule_check(question: str) -> GuardDecision:
         return GuardDecision(False, route="case_lookup", trace=trace + ["rule:case_id+summary"])
     if DOC_ID.search(q):
         return GuardDecision(False, route="policy_doc", trace=trace + ["rule:doc_id"])
+    if allow_protected:  # the LLM router would refuse the protected term: the role rule already decided
+        return GuardDecision(False, route="metric_sql", trace=trace)
     return GuardDecision(False, route=None, trace=trace)
 
 
@@ -330,13 +381,40 @@ def llm_route(question: str) -> RouterOutput | None:
 
 VALID_ROUTES = {"metric_sql", "policy_doc", "case_lookup", "ops_incident", "out_of_scope"}
 
+# tables each route reads: a role whose roles.yaml `tables` allow-list lacks one of them cannot use the route
+ROUTE_TABLES = {"case_lookup": ("call_transcripts", "collections_cases"), "ops_incident": ("ops_events",)}
 
-def guard(question: str, role: str = "analyst", use_llm: bool = True) -> GuardDecision:
-    d = rule_check(question)
+
+def gate_route(access, route: str, question: str, trace: list[str]) -> GuardDecision | None:
+    """Role rules that depend on the route. Returns a refusal, or None when the role may proceed."""
+    from insight import roles as R
+
+    missing = [t for t in ROUTE_TABLES.get(route, ()) if not access.table_allowed(t)]
+    if missing:
+        reason = (f"The {route.replace('_', ' ')} route reads {', '.join(ROUTE_TABLES[route])}; role "
+                  f"'{access.role}' may not read {', '.join(missing)}. {R.rule_text(access, 'table')}")
+        return GuardDecision(True, "role_policy", reason, trace=trace + [f"role:{access.role}:table:{','.join(missing)}"])
+    if route == "metric_sql" and access.sql_aggregate_only and is_row_listing(question):
+        reason = ("This asks for individual customers, cases or accounts. " + R.rule_text(access, "aggregate_only")
+                  + " Ask for counts, rates or breakdowns instead.")
+        return GuardDecision(True, "role_policy", reason, trace=trace + [f"role:{access.role}:aggregate_only"])
+    return None
+
+
+def guard(question: str, role: str = "analyst", use_llm: bool = True, access=None) -> GuardDecision:
+    from insight import roles as R
+
+    if access is None:
+        try:
+            access = R.for_role(role)
+        except R.UnknownRole as e:
+            return GuardDecision(True, "role_policy", f"{e}. Roles are defined in governance/roles.yaml.",
+                                 trace=["role:unknown"])
+    d = rule_check(question, access)
     if d.refused:
         return d
     if d.route:
-        return d
+        return gate_route(access, d.route, question, d.trace) or d
     trace = list(d.trace)
     r = llm_route(question) if use_llm else None
     if r is not None and r.route in VALID_ROUTES:
@@ -347,7 +425,7 @@ def guard(question: str, role: str = "analyst", use_llm: bool = True) -> GuardDe
             if r.reason:
                 reason = f"{r.reason.rstrip('.')}. {reason}"
             return GuardDecision(True, cat, reason, trace=trace)
-        return GuardDecision(False, route=r.route, trace=trace)
+        return gate_route(access, r.route, question, trace) or GuardDecision(False, route=r.route, trace=trace)
     route = heuristic_route(question)
     trace.append(f"heuristic:{route}")
-    return GuardDecision(False, route=route, trace=trace)
+    return gate_route(access, route, question, trace) or GuardDecision(False, route=route, trace=trace)

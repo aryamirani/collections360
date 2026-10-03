@@ -12,6 +12,7 @@ count; ORDER BY the group keys.
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import re
 from dataclasses import dataclass, field
@@ -62,6 +63,17 @@ CASE_DIMS = {
 }
 AGENT_DIMS = {"agent_site": ("coalesce(a.site, 'self_serve')", "a"), "site": ("coalesce(a.site, 'self_serve')", "a"),
               "agent_role": ("a.role", "a"), "agent_team": ("a.team_id", "a")}
+
+
+# Protected-attribute dimensions for offline fairness analysis (role model_risk only: the validator rejects these
+# columns for every other role). Reached through the case's customer: collections_cases.coll_customer_ref is a CRM id.
+CUSTOMER_JOIN = Join("cu", "customers", "LEFT JOIN customers cu ON cu.crm_customer_id = c.coll_customer_ref")
+PROTECTED_DIMS = {
+    "gender": "cu.gender_code", "marital_status": "cu.marital_status", "citizenship": "cu.citizenship_status",
+    "newcomer": "cu.newcomer_program_flag", "age_band": "cu.age_band", "household_size": "cu.household_size",
+    "accessibility": "cu.accessibility_needs_flag", "vulnerability": "cu.vulnerability_flag",
+    "urban_rural": "cu.urban_rural",
+}
 
 
 def _rate(cond: str) -> str:
@@ -317,7 +329,14 @@ def compile_intent(intent: Intent, with_exclusions: bool | None = None) -> str:
     if "{within}" in value_sql:
         n = params.get("cure_within_days")
         value_sql = value_sql.replace("{within}", f" AND c.days_to_cure <= {int(n)}" if n not in (None, "") else "")
+    if any(d.strip().lower().replace(" ", "_") in PROTECTED_DIMS for d in intent.dimensions):
+        if not (spec.base == "collections_cases" or "c" in spec.joins):
+            raise CompileError(f"{spec.metric_id} cannot be broken down by a customer attribute")
+        spec = dataclasses.replace(spec, joins={**spec.joins, "cu": CUSTOMER_JOIN},
+                                   dims={**spec.dims, **{k: (v, "cu") for k, v in PROTECTED_DIMS.items()}})
     dims = [_dim_expr(d, spec, used) for d in intent.dimensions]
+    if "cu" in used and spec.base != "collections_cases":
+        used.add("c")
     where = list(spec.where)
     if with_exclusions is None:
         with_exclusions = str(params.get("apply_exclusions", "")).lower() in ("1", "true", "yes")

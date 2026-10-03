@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import threading
 import time
 from functools import lru_cache
@@ -91,6 +92,16 @@ DERIVED_BUCKETS = [
     ("account_monthly_snapshot", "dpd", "dpd_bucket"),
     ("deposit_accounts", "overdraft_dpd", "overdraft_dpd_bucket"),
 ]
+
+
+# Layer 1 identity outputs, exposed as analytics views only to roles whose roles.yaml `tables` list names them
+# (data_steward). Value columns that hold or copy identifiers (names, DOB, phone, address, free-text evidence)
+# are left out of the views, so they cannot be queried even by mistake.
+IDENTITY_TABLES = ("identity_crosswalk", "account_crosswalk", "golden_summary", "match_pairs", "steward_queue",
+                   "steward_decisions")
+_IDENTITY_HIDE = re.compile(
+    r"^(name|dob|phone|postal|email|street|address|employer)_[lr]$|(^|_)(name_raw|dob_raw|phone_raw|e164)($|_)|"
+    r"given_name|family_name|^evidence$|^llm_note$|^what_differs$|^note$|^reviewer$", re.I)
 
 
 def sql_str(s: str) -> str:
@@ -254,6 +265,8 @@ class Catalog:
         self._lock = threading.Lock()
         for t in table_names():
             self._create(t)
+        self.identity: dict[str, list[str]] = {}
+        self._register_identity()
         self.con.execute("SET schema='analytics'")
         self.con.execute("SET search_path='analytics,main'")
 
@@ -281,6 +294,22 @@ class Catalog:
         self.con.execute(f"CREATE OR REPLACE VIEW analytics.{qident(table)} AS {_enriched_select(table, cols)}")
         self.columns[table] = [r[0] for r in self.con.execute(f"DESCRIBE analytics.{qident(table)}").fetchall()]
         self.sources[table] = kind
+
+    def _register_identity(self) -> None:
+        for t in IDENTITY_TABLES:
+            p = config.DATA / "identity" / f"{t}.parquet"
+            if not p.exists():
+                continue
+            try:
+                cols = [r[0] for r in self.con.execute(f"DESCRIBE SELECT * FROM read_parquet({sql_str(p.as_posix())})"
+                                                       ).fetchall()]
+                keep = [c for c in cols if not _IDENTITY_HIDE.search(c)]
+                self.con.execute(f"CREATE OR REPLACE VIEW analytics.{qident(t)} AS SELECT "
+                                 + ", ".join(qident(c) for c in keep)
+                                 + f" FROM read_parquet({sql_str(p.as_posix())})")
+                self.identity[t] = keep
+            except duckdb.Error:  # the identity build may be rewriting the file: skip the table
+                continue
 
     def cursor(self) -> duckdb.DuckDBPyConnection:
         cur = self.con.cursor()
@@ -324,6 +353,13 @@ def get_catalog(mode: str | None = None) -> Catalog:
 
 
 _DQ_CATALOG: Catalog | None = None
+
+
+def identity_tables(access) -> list[str]:
+    """Identity views the role may query: only roles whose `tables` allow-list names them (data_steward)."""
+    if access is None or access.tables == "*":
+        return []
+    return [t for t in get_catalog().identity if access.table_allowed(t)]
 
 
 def get_dq_catalog() -> Catalog | None:

@@ -10,6 +10,8 @@ and templates (dev 17/21 by our proxy scorer); with a key it uses `claude-sonnet
 ```python
 from insight import answer, recompile, AnswerCard
 card = answer("What was the promise-kept rate for promises due in August 2026?", role="analyst")
+# role = a governance/roles.yaml role; agent / team lead pass who is signed in (own-queue / own-team case look-ups):
+card = answer("Summarise the most recent recorded call on case CS-2026-614370 ...", role="agent", agent_id="AG-2407")
 card.route          # metric_sql | policy_doc | case_lookup | ops_incident | out_of_scope
 card.answer_text    # concise, machine-scorable answer (CSV for tables)
 card.sql, card.columns, card.rows, card.row_count, card.truncated
@@ -29,8 +31,9 @@ new = recompile(card_with_edited_intent)   # chip edit -> certified template, no
 | `config.py` | paths, snapshot date 2026-09-28, model ids, DuckDB limits (2 GB, 2 threads), `INSIGHT_*` env |
 | `catalog.py` | in-memory DuckDB, `src.*` + `analytics.*` views, one per release table (same names). Trap fixes: `channel`=`channel_v2`=coalesce (raw kept in `channel_raw`); `month_end` (reference 3-format parse) + `month_end_any` (also mm/dd/yyyy); `*_derived` buckets from DPD; `collections_cases.is_open`. Typed Parquet cache builder. |
 | `governance.py` | blocked columns = dictionary Direct PII + Protected + proxies (age, FSA/postal, salutation, vulnerability, voice) + glue `governance/column_tags.yaml` tags, minus Q&A allow-list (agent certification, hardship fields) |
+| `roles.py` | per-role enforcement (section 6b): `Access` from `governance/roles.yaml` + `column_tags.yaml`, role-specific column blocklist, case-scope check, ContextVar carrying the role to `run_sql`, access audit log |
 | `scope_guard.py` | rules (legal advice, write/action, bulk PII, protected ground incl. proxies, out-of-domain, case/doc route hints) -> LLM router (structured output) -> heuristic router fallback |
-| `validator.py` | sqlglot: one SELECT, no DDL/DML/PRAGMA/COPY/ATTACH, allow-listed views only, no table functions, no blocked columns, no `SELECT *` on base tables, LIMIT appended |
+| `validator.py` | sqlglot (`role=` adds the role's table/column allow-lists and aggregate-only): one SELECT, no DDL/DML/PRAGMA/COPY/ATTACH, allow-listed views only, no table functions, no blocked columns, no `SELECT *` on base tables, LIMIT appended |
 | `schema_context.py` | ~22k-token schema text for the SQL prompt (descriptions, grain, value hints for low-cardinality columns, join keys); blocked columns omitted |
 | `metrics.py` | certified metric templates (14 of 15 metrics; write_off_rate is LLM-only) -> deterministic SQL from an `Intent` |
 | `nl2sql.py` | LLM planner (SqlPlan: intent chips + SQL, rules + metric catalog + examples + schema, cached system prompt) -> validate -> execute -> retry with the error (max 2) / on empty result; certified template preferred when the plan's metric compiles (`INSIGHT_PREFER_TEMPLATE`) |
@@ -44,7 +47,7 @@ new = recompile(card_with_edited_intent)   # chip edit -> certified template, no
 
 ```bash
 uv run python -m insight.catalog --build-cache          # once: typed Parquet cache of raw CSVs (~2 min, data/cache/insight)
-uv run pytest -q tests/test_insight_*.py                # 106 tests, no API key needed
+uv run pytest -q tests/test_insight_*.py                # 214 tests (108 in test_insight_roles), no API key needed
 uv run python eval/run_benchmark.py --questions maple_data/maple_collections_release/data/benchmark_questions.csv \
     --out submission/benchmark_answers.csv               # + <out>.cards.jsonl with full answer cards
 uv run python eval/score_dev.py --answers submission/benchmark_answers.csv
@@ -108,10 +111,56 @@ offline route accuracy 30/30 routes correct; 23/30 answered (the 7 others need L
   (charged_off / insolvency_hold / deceased_hold, `MetricSpec.exclusions`) are not, unless asked
   (`params.apply_exclusions`). The figure with exclusions is added as a caveat (cure, July 2026 cohort: 28.51%
   reported, 29.46% with holds excluded).
-* Small-group suppression: for every role except `agent`, grouped results blank the metric cells of groups with a
-  count column < k (k=5, `INSIGHT_K_ANON`; the gold includes a group of 8) and add a caveat.
+* Small-group suppression: for every role (agents included since the role work), grouped results blank the metric
+  cells of groups with a count column < k (k=5, `INSIGHT_K_ANON`; the gold includes a group of 8) and add a caveat.
+  `model_risk` uses its roles.yaml `min_group_size` (10). Note roles.yaml says 10 for the analysts too; we keep 5 for them
+  because the organisers' gold keeps a group of 8.
 * Coordinator confirmed: keep the BQ-020 legal-advice refusal and the FSA/postal refusals.
 * Policy vs FAQ conflicts: policy wins (FAQ-COLL-001 Q1 says 6 months; POL-COLL-004 §4.2 says 3 months at 50%).
+
+## 6b. Per-role enforcement (`insight/roles.py`)
+
+`answer(question, role, agent_id=None, team_id=None)`. The single source of truth is `governance/roles.yaml` (read through
+`governance.views.role_policy`) and `governance/column_tags.yaml` (`governance.tags`); no role lists are duplicated.
+The role reaches the SQL validator through a ContextVar, so LLM SQL, certified templates, the offline parser and the UI
+`recompile` all pass the same role-aware validator (`nl2sql.run_sql`). A forbidden statement raises `RoleViolation`, which the
+pipeline turns into a refusal card (`refusal_category`, reason naming the roles.yaml rule). Unknown roles are refused.
+
+| role | SQL | case look-up | protected attributes | tables |
+|---|---|---|---|---|
+| analyst, strategy_analyst | aggregates only; no quasi-identifiers except `province_code` | any named case (masked summary; the benchmark needs it) | refused | all |
+| agent | aggregates only (row scope own_queue is not enforceable on shared SQL views) | only cases in their own queue (`agent_id` required) | refused | all |
+| team_lead | aggregates only | only cases of their team (`team_id` required) | refused | all |
+| supervisor | row-level allowed (non-PII columns) | any case | refused | all |
+| model_risk | aggregates only | any named case | **allowed, aggregated, fairness only**; groups < 10 suppressed; caveat + audit line | all |
+| data_steward | row-level (non-PII columns) | refused (needs transcripts) | refused | roles.yaml `tables` list, plus identity views (`steward_queue`, `match_pairs`, `identity_crosswalk`, ...; name/DOB/phone/postal/evidence columns are not in the views) |
+
+* **Aggregate-only** is a structural check on the parsed SQL (`validator._aggregate_only`): every SELECT must group, or have only
+  aggregate projections, or read only from aggregate CTEs/subqueries; no `DISTINCT`/window row output; grouping by a row key
+  (`case_id`, `crm_customer_id`, `account_id`, ... `roles.ROW_KEYS`) is rejected. The guard also refuses listing questions
+  early ("list all open cases") with a role refusal.
+* **Columns**: the Q&A blocklist (`insight/governance.py`: Direct PII, protected attributes, proxies, minus the agent/operational
+  allow-list) adjusted by the role's `columns` policy: Quasi-identifier/Restricted `drop` adds those columns (analysts lose
+  `city`, ...; data_steward loses hardship/EI fields); `allow_columns` (province_code) stays; `Protected attribute: show`
+  (model_risk) lifts protected/proxy columns. **Direct PII is never returned, for any role** (stricter than roles.yaml `mask`/`show`,
+  which governs the secure views).
+* **model_risk fairness**: "cure rate by gender for fairness testing" answers (offline too: `metrics.PROTECTED_DIMS` joins the
+  case to `customers`); decision-style requests ("rank customers by citizenship", prioritise, deny, exclude) stay refused for every
+  role, as do customer lists by protected attribute. Every protected-attribute query and every role refusal is appended to
+  `data/logs/insight_access.jsonl`.
+* **Open item for the app/API owners**: `api/main.py` and `app/pages/5_Analyst.py` call `answer(question, role=..., use_llm=...)`
+  without `agent_id` / `team_id`, so agent and team-lead case look-ups are refused until they pass the signed-in ids.
+* Tests: `tests/test_insight_roles.py` (one test group per rule above).
+
+## 6c. Latency (`eval/latency.py`)
+
+`uv run python eval/latency.py --repeat 3` runs the 21 dev + 30 unseen questions (three warm-up questions, one per route, are
+timed separately) and prints p50/p95 per route; it uses the LLM automatically when a key is set. Target p95 <= 8 s.
+
+Offline (rules + templates, 4 Oct, 153 timed answers): cold start metric 0.97 s, policy 0.14 s, case 1.85 s. p50 / p95 per route:
+metric_sql 0.02 / 0.93 s, case_lookup 0.03 / 0.05 s, policy_doc 0.00 / 0.00 s, ops_incident 0.00 s, refused 0.00 s; all 0.00 / 0.21 s
+(target met; 27 of the 153 answers are LLM-only metric questions that offline mode cannot answer, so these numbers exclude
+LLM latency). LLM numbers: see the provider section.
 
 ## 7. How to extend
 
@@ -125,5 +174,6 @@ offline route accuracy 30/30 routes correct; 23/30 answered (the 7 others need L
 1. Run the dev benchmark with the key; compare template vs LLM SQL on disagreement (`card.caveats` notes when the template replaced the LLM SQL); tune `RULES` only with generic wording; re-score held-out separately.
 2. Evaluate the LLM call-facts extractor on a sample of `labels/call_transcripts_labels_public_500.csv` (rules alone: 400/500 exact summaries).
 3. Write ~30 unseen questions (PLAN §6 L2.8) and check latency (target p95 ≤ 8 s; the SQL route makes 2 LLM calls: router + planner).
-4. Role-specific views (`governance/roles.yaml`) are not enforced in the validator yet: every role uses the same allow-list minus blocked columns.
+4. Roles are enforced (section 6b). Not done: team-scoped / queue-scoped SQL views for team leads and agents (their SQL is
+   aggregate-only on the shared views instead); LLM value hints for protected columns in the model_risk schema text.
 5. Incident route answers from incident docs + ops_events; with a key it also runs a daily series SQL.
