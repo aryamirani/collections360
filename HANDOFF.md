@@ -4,6 +4,8 @@ Living handoff doc for **Collections360** (team TooManyCooks, CIBC hackathon bui
 
 **Deadline: 4 Oct 2026, 9:00 PM IST. Commits after that are ignored.** The extra benchmark questions drop at 7:00 PM IST on 4 Oct.
 
+> **COMMIT OFTEN, UNDER YOUR OWN NAME.** Teamwork is 15% of the grade and is judged from the commit history. Right now all 58 commits are Arya's, so **Naman and Shardul need a steady, proportional stream of their own commits from now until 20:30**. One giant commit at the end looks bad. Rules in §2a.
+
 ---
 
 ## 0. Quickstart (fresh clone → working system)
@@ -50,9 +52,26 @@ make api                 # FastAPI on :8000 (/docs)
   - The authoritative list is `governance/column_tags.yaml`: 18 protected, 47 proxies, 65 columns with `decision_allowed: no`.
   - Protected columns may be used **only** for offline fairness tests (`model_risk` role).
 - Every decision shown to an agent has a plain-English reason. A human can review anything that affects a customer. Financial hardship must be flagged (it can lower pressure, never raise it).
-- **Commits:** plain messages, **no Claude/AI co-author lines** (AI usage is disclosed in the README at the end). Each teammate commits their own work under their own GitHub account.
+- **Commits:** plain messages, **no Claude/AI co-author lines** (AI usage is disclosed in the README at the end). Each teammate commits their own work under their own GitHub account, **small and often** (§2a).
 - **Never commit data** (`maple_data/`, `data/`, `dist/` are gitignored). Publish gold/identity/dq through the release (`make data-push`).
 - "Today" is the snapshot date **2026-09-28** everywhere, never the wall clock.
+
+## 2a. Commit rules (teamwork = 15% of the grade, read from git history)
+
+1. **Your own identity, once per machine.** The email must be one attached to your GitHub account, or the commits won't count as yours:
+   ```bash
+   git config user.name  "Your Name"
+   git config user.email "you@example.com"
+   git log -1 --format='%an <%ae>'      # check after your first commit
+   ```
+2. **Commit small and often:** every working step (a feature family, a rule plus its test, a page change), roughly every 30–60 minutes. Each commit should run (`make test` passes, or at least your own tests pass).
+3. **Push right away** so others can build on it and it shows on GitHub. Always rebase first, because three people push to `main`:
+   ```bash
+   git pull --rebase && git push
+   ```
+4. **Commit only your own files:** `git add <your paths>`, never `git add -A`. Never commit `data/`, `maple_data/`, `.env`.
+5. **Message style:** plain, imperative, layer-prefixed, e.g. `Layer 3: point-in-time payment features` or `Layer 4: contact-hours guardrail rule + tests`. **No AI co-author or attribution lines** (AI use is disclosed once in the README).
+6. **Target:** by 20:30, each of Naman and Shardul should have a meaningful share of commits across the day (dozens of small commits, not a few big ones), all touching their own layer.
 
 ## 3. Environment and machine notes
 
@@ -173,6 +192,7 @@ Brief: `PLAN.md` §6 "Layer 4". Interface contract: `docs/handoff/glue.md` §6. 
 
 ## 9. Log (newest first)
 
+- **4 Oct ~02:40.** Added the commit rules (§2a): Naman and Shardul must commit small and often under their own accounts. All 58 commits so far are Arya's.
 - **4 Oct ~02:30.** Arya's buildable work is complete; CI green. This doc now has per-person checklists for Naman (§5) and Shardul (§6) and today's team schedule (§7b).
 - **4 Oct ~02:00.** Layer 2 is final for now: gpt-oss-120b on DeepInfra, dev 20/21, ~5 s typical answer. Fixed BQ-014 (outcome window measured from the assignment date) and BQ-015 (small-group suppression only for groups that could identify people). Benchmark CSV regenerated. LLM spend $0.35 of the $2.50 cap. 345 tests pass.
 - **4 Oct ~01:10.** README and architecture diagram are final. Layer 2 now enforces per-role rules and runs on DeepInfra with a spend cap: dev 20/21, $0.04 spent. Steward decisions feed back into identity (`make identity-steward`), and the drift monitor (`make drift`) flags INC-0923, REL-0926 and INC-0914. 316 tests pass.
