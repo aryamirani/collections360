@@ -83,7 +83,7 @@ def structured_call(
         messages=messages,
         output_format=output_model,
     )
-    if effort:
+    if effort and not model.startswith("claude-haiku"):  # effort is not supported on Haiku 4.5
         kwargs["output_config"] = {"effort": effort}
     t0 = time.time()
     resp = None
@@ -92,7 +92,8 @@ def structured_call(
             resp = client().beta.messages.parse(
                 betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kwargs
             )
-        except (anthropic.BadRequestError, TypeError) as e:
+        except (anthropic.BadRequestError, anthropic.PermissionDeniedError, anthropic.NotFoundError,
+                anthropic.UnprocessableEntityError, TypeError) as e:
             _fallbacks_ok = False
             _log({"ts": time.time(), "tag": tag, "event": "fallbacks_disabled", "error": str(e)[:300]})
             resp = None
