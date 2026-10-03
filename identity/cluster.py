@@ -175,6 +175,8 @@ def run(sample: int | None = None, verbose: bool = True) -> dict:
               WHEN rd.i IS NOT NULL THEN 'steward:national_id_conflict'
               WHEN e.rule = 'splink' AND e.prob >= {auto} AND e.guard IS NULL THEN 'auto_link'
               WHEN e.rule <> 'splink' AND e.exact_decision = 'link' THEN 'auto_link'
+              WHEN e.rule = 'splink' AND e.prob >= {auto} AND e.guard = 'guard:given_name_conflict'
+                   AND l.given_initial <> r.given_initial THEN 'no_link:possible_relative'
               WHEN e.rule = 'splink' AND e.prob >= {auto} THEN 'steward:' || replace(e.guard, 'guard:', '')
               WHEN e.rule = 'splink' AND e.prob >= {smin} THEN 'steward:review_band'
               WHEN e.exact_decision = 'steward' THEN 'steward:unverified_' || e.rule
@@ -240,6 +242,14 @@ def run(sample: int | None = None, verbose: bool = True) -> dict:
         """
     )
     con.execute(f"COPY (SELECT * FROM sq ORDER BY match_probability DESC) TO {q(out / 'steward_queue.parquet')} (FORMAT parquet)")
+    # Relatives: same surname + DOB/phone/address but a different given name (different initial). Never merged;
+    # kept as a relationship (useful for third-party-disclosure checks in collections).
+    con.execute(
+        f"""COPY (SELECT record_id_l, record_id_r, golden_l, golden_r, round(prob, 6) AS match_probability,
+                         'possible_relative' AS relationship
+                  FROM link_log WHERE decision = 'no_link:possible_relative' AND golden_l <> golden_r)
+            TO {q(out / 'possible_relatives.parquet')} (FORMAT parquet)"""
+    )
     con.execute(
         f"""COPY (SELECT record_id_l, record_id_r, golden_l, golden_r, prob AS match_probability, rule, guard,
                          exact_decision, evidence, decision, linked_at FROM link_log)
@@ -280,6 +290,8 @@ def run(sample: int | None = None, verbose: bool = True) -> dict:
         "by_n_systems": dict(con.execute("SELECT n_systems, count(*) FROM gs GROUP BY 1 ORDER BY 1").fetchall()),
         "steward_queue": con.execute("SELECT count(*) FROM sq").fetchone()[0],
         "steward_by_reason": dict(con.execute("SELECT reason, count(*) FROM sq GROUP BY 1 ORDER BY 2 DESC").fetchall()),
+        "possible_relative_pairs": con.execute(
+            "SELECT count(*) FROM link_log WHERE decision = 'no_link:possible_relative'").fetchone()[0],
         "nid_conflict_clusters": con.execute("SELECT count(*) FROM gs WHERE national_id_conflict").fetchone()[0],
         "edges_removed_nid_conflict": len(removed),
         "seconds": round(time.time() - t0, 1),

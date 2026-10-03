@@ -119,6 +119,10 @@ def lk(s: str) -> str:
 def _stage_sources(con) -> None:
     """Per-system staging tables with parsed (not yet aggregated) identity fields."""
     con.execute(
+        f"""CREATE OR REPLACE TABLE compound_given AS SELECT nclean(first_name) AS name FROM {raw('customers.csv')}
+            WHERE nclean(first_name) LIKE '% %' GROUP BY 1 HAVING count(*) >= 10"""
+    )
+    con.execute(
         f"""
         CREATE OR REPLACE TABLE stg_crm AS
         SELECT
@@ -179,14 +183,21 @@ def _stage_sources(con) -> None:
     con.execute(
         f"""
         CREATE OR REPLACE TABLE stg_lending_acct AS
-        WITH l AS (SELECT *, nclean(borrower_name_raw) AS n,
-                          borrower_name_raw = upper(borrower_name_raw) AS caps
-                   FROM {raw('loan_accounts.csv')})
+        WITH l0 AS (SELECT *, nclean(borrower_name_raw) AS n,
+                           borrower_name_raw = upper(borrower_name_raw) AS caps
+                    FROM {raw('loan_accounts.csv')}),
+        -- "SURNAME MARY GRACE": compound given names (mined from CRM first_name) must not be split
+        l AS (SELECT l0.*, length(n) - length(replace(n, ' ', '')) >= 2
+                           AND regexp_extract(n, '(\S+ \S+)$', 1) IN (SELECT name FROM compound_given) AS cmp FROM l0)
         SELECT
             src_customer_ref AS source_key, loan_id AS account_id, borrower_name_raw AS name_raw,
-            CASE WHEN n NOT LIKE '% %' THEN NULL WHEN caps THEN last_tok(n) ELSE first_tok(n) END AS given_name,
+            CASE WHEN n NOT LIKE '% %' THEN NULL
+                 WHEN caps AND cmp THEN first_tok(regexp_extract(n, '(\S+ \S+)$', 1))
+                 WHEN caps THEN last_tok(n) ELSE first_tok(n) END AS given_name,
             NULL::VARCHAR AS given_initial_raw,
-            CASE WHEN n NOT LIKE '% %' THEN n WHEN caps THEN but_last(n) ELSE but_first(n) END AS family_name,
+            CASE WHEN n NOT LIKE '% %' THEN n
+                 WHEN caps AND cmp THEN nullif(trim(regexp_replace(n, '\s*\S+ \S+$', '')), '')
+                 WHEN caps THEN but_last(n) ELSE but_first(n) END AS family_name,
             dob_parse(borrower_dob_raw) AS dob, borrower_dob_raw AS dob_raw,
             dob_amb(borrower_dob_raw) AS dob_ambiguous,
             borrower_phone_raw AS phone_raw,
