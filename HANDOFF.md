@@ -43,8 +43,8 @@ make api                 # FastAPI on :8000 (/docs)
 | 1. Data Product Factory | Arya | **Done.** Bronze → silver (dbt) → gold C360, identity resolution + steward feedback, DQ report, drift monitor, data contract |
 | 2. Insight and NLP | Arya | **Done.** Dev 20/21 with the LLM (gpt-oss-120b on DeepInfra), 17/21 offline. p50 ~4.5 s / p95 ~10 s. Per-role rules. `submission/benchmark_answers.csv` covers all 35 questions |
 | Glue: governance, contract, API, app, CI | Arya | **Done.** Placeholders wired for Naman and Shardul |
-| 3. Feature Store (structured + text features, one definition, parity test) | **Naman** | **To do.** Checklist in §5 |
-| 4. Models and Decisioning (guardrail, hardship safeguard, model, NBA + explanations, human review, backtest) | **Shardul** | **To do.** Checklist in §6 |
+| 3. Feature Store (structured + text features, one definition, parity test) | Naman (built in Arya's session) | **In progress (4 Oct).** Checklist in §5; notes in `docs/handoff/layer3_features.md` |
+| 4. Models and Decisioning (guardrail, hardship safeguard, model, NBA + explanations, human review, backtest) | Shardul (built in Arya's session) | **In progress (4 Oct).** Part 1 (guardrail + safeguard + rule baseline) now, part 2 (model, review flow, backtest) after Layer 3. Notes in `docs/handoff/layer4_decisioning.md` |
 
 ## 2. Rules (non-negotiable)
 
@@ -192,6 +192,7 @@ Brief: `PLAN.md` §6 "Layer 4". Interface contract: `docs/handoff/glue.md` §6. 
 
 ## 9. Log (newest first)
 
+- **4 Oct ~02:50.** Layers 3 and 4 are now being built directly in Arya's session: L3 feature store, and L4 part 1 (guardrail + hardship safeguard + rule baseline `recommend()`), in parallel.
 - **4 Oct ~02:40.** Added the commit rules (§2a): Naman and Shardul must commit small and often under their own accounts. All 58 commits so far are Arya's.
 - **4 Oct ~02:30.** Arya's buildable work is complete; CI green. This doc now has per-person checklists for Naman (§5) and Shardul (§6) and today's team schedule (§7b).
 - **4 Oct ~02:00.** Layer 2 is final for now: gpt-oss-120b on DeepInfra, dev 20/21, ~5 s typical answer. Fixed BQ-014 (outcome window measured from the assignment date) and BQ-015 (small-group suppression only for groups that could identify people). Benchmark CSV regenerated. LLM spend $0.35 of the $2.50 cap. 345 tests pass.
