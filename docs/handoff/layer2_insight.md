@@ -1,10 +1,10 @@
 # Layer 2: Insight and NLP (handoff)
 
-Owner: Arya. Status: **built and tested; LLM path verified on dev through DeepInfra (20/21); Anthropic path still unrun (no key).**
+Owner: Arya. Status: **built and tested; LLM path verified through DeepInfra on all 35 benchmark questions (dev 20/21); Anthropic path still unrun (no key).**
 Everything deterministic works today (catalog, scope guard, validator, certified templates, doc
 retrieval, case summaries, benchmark runner, scorer). With no LLM key the system answers with rules
 and templates (dev 17/21 by our proxy scorer). Provider order: `ANTHROPIC_API_KEY` (claude-sonnet-5-5), else
-`DEEPINFRA_API_KEY` (DeepSeek-V4-Flash), else offline (section 6d). **A plain `run_benchmark.py` now uses the LLM whenever
+`DEEPINFRA_API_KEY` (openai/gpt-oss-120b-Turbo, reasoning effort low), else offline (section 6d). **A plain `run_benchmark.py` now uses the LLM whenever
 `.env` has a key; set `INSIGHT_OFFLINE=1` to reproduce the offline answers.**
 
 ## 1. Interface (for `api/` and `app/`)
@@ -49,7 +49,7 @@ new = recompile(card_with_edited_intent)   # chip edit -> certified template, no
 
 ```bash
 uv run python -m insight.catalog --build-cache          # once: typed Parquet cache of raw CSVs (~2 min, data/cache/insight)
-uv run pytest -q tests/test_insight_*.py                # 235 tests (108 roles, 20 LLM provider), no key needed (real requests are blocked under pytest)
+uv run pytest -q tests/test_insight_*.py                # 239 tests (108 roles, 24 LLM provider / latency controls), no key needed (real requests are blocked under pytest)
 uv run python eval/run_benchmark.py --questions maple_data/maple_collections_release/data/benchmark_questions.csv \
     --out submission/benchmark_answers.csv               # + <out>.cards.jsonl with full answer cards
 uv run python eval/score_dev.py --answers submission/benchmark_answers.csv
@@ -100,17 +100,24 @@ All 12 dev gold SQL statements reproduce their gold answers exactly on our views
 Own unseen set (`eval/unseen_questions.csv`, 30 questions, `uv run python eval/smoke_unseen.py`):
 offline route accuracy 30/30 routes correct; 23/30 answered (the 7 others need LLM SQL).
 
-**With LLM (DeepInfra deepseek-ai/DeepSeek-V4-Flash, 4 Oct): 20/21 (95%); held-out 7/8; tuning 13/13; strict counts 20/21.**
-Docs 4/4 (the extractive fallback misses BQ-005 and BQ-019, the LLM gets them), tables 10/11, cases 2/2, refusals 3/3.
-The one failure is BQ-006: numbers match the gold exactly (875 / 566) but the period labels are `15-22 Sep 2026` / `7-14 Sep 2026`
-against the gold's `15-22 Sep` / `7-14 Sep`; our proxy scorer matches key rows textually, a human or LLM judge would pass it.
-First dev run (before any prompt change) was 16/21: BQ-003 (invented a 12-month period and used `ptp_sequence_in_case`), BQ-007
-(`a.site` instead of the template's `self_serve` label), BQ-028 (no filter on the named test cells), BQ-035 (used
-`current_bucket_derived`), BQ-006 (label). Fixes were generic: `_dim_expr` strips a template alias (`a.site` -> `site`) and four
-lines in `nl2sql.RULES` (no period stated = no date filter; filter to the values the question names; `prior_broken_ptp_count`; group
-by the recorded `current_bucket`). Confirmed with one full dev re-run on the final prompt (about $0.01). The 14 test-split
-questions and the 30 unseen questions were NOT run with the LLM (spend); run them once before 19:00 IST to look for surprises.
-Spend so far: $0.039 of the $2.50 cap (51 paid calls).
+**With LLM (DeepInfra, 4 Oct): dev 20/21 (95%); held-out 7/8; tuning 13/13; strict counts 20/21** with both DeepSeek-V4-Flash
+(first model) and the final default `openai/gpt-oss-120b-Turbo`. Docs 4/4 (the extractive fallback misses BQ-005 and BQ-019, the
+LLM gets them), tables 10/11, cases 2/2, refusals 3/3. The one failure is BQ-006: the numbers match the gold exactly (875 / 566)
+but the period labels differ from the gold's `15-22 Sep` / `7-14 Sep`; our proxy scorer matches key rows textually, a human or
+LLM judge would pass it.
+First DeepSeek dev run (before any prompt change) was 16/21: BQ-003 (invented a 12-month period and used `ptp_sequence_in_case`),
+BQ-007 (`a.site` instead of the template's `self_serve` label), BQ-028 (no filter on the named test cells), BQ-035 (used
+`current_bucket_derived`), BQ-006 (label). Fixes were generic: `_dim_expr` strips a template alias (`a.site` -> `site`) and
+lines in `nl2sql.RULES` (no period stated = no date filter; filter to the values the question names; `prior_broken_ptp_count`;
+group by the recorded `current_bucket`; write the day-after bound as a literal, no `TIMESTAMP + 1`).
+**Test split (14 questions, no gold) with gpt-oss: no errors, no empty tables; refusals BQ-020 (legal advice), BQ-023 (bulk PII),
+BQ-029 (protected ground)**; the other 11 answered (BQ-001 CASL policy, BQ-008, BQ-009 insolvency, BQ-013, BQ-014, BQ-015,
+BQ-021 case summary, BQ-025, BQ-027, BQ-030 incident, BQ-033). Worth a human read before submitting: BQ-014 (answer is "No": cure
+rate 0% for both certified and non-certified agents on randomised hardship cases; plausible, hardship_specialist-queue cases
+cure at 0%, but check), BQ-015 (the `mortgage` row is blank: fewer than 5 accounts, small-group suppression), BQ-006 label.
+`submission/benchmark_answers.csv` was regenerated from these runs (35 rows). Two answers (BQ-028, BQ-032) came from the
+certified-metric parser because gpt-oss returned malformed JSON for the planner (`LLMError` -> offline fallback, caveat on the card).
+Spend so far: $0.230 of the $2.50 cap (122 paid calls); 4 Oct latency work cost $0.19 of it.
 
 ## 6. Decisions worth knowing (judgement calls)
 
@@ -181,11 +188,11 @@ LLM latency). LLM numbers: see the provider section.
 | order | provider | when | model |
 |---|---|---|---|
 | 1 | Anthropic | `ANTHROPIC_API_KEY` set | `INSIGHT_MODEL_MAIN` (default `claude-sonnet-5-5`) |
-| 2 | DeepInfra (OpenAI-compatible, `https://api.deepinfra.com/v1/openai/chat/completions`, httpx) | `DEEPINFRA_API_KEY` set | `INSIGHT_LLM_MODEL`, default `deepseek-ai/DeepSeek-V4-Flash` ($0.09/M in, $0.018/M cache read, $0.18/M out); fallback model `Qwen/Qwen3-235B-A22B-Instruct-2507` ($0.09 / $0.55) |
+| 2 | DeepInfra (OpenAI-compatible, `https://api.deepinfra.com/v1/openai/chat/completions`, httpx) | `DEEPINFRA_API_KEY` set | `INSIGHT_LLM_MODEL`, default **`openai/gpt-oss-120b-Turbo`** ($0.15/M in, $0.60/M out; sent with `reasoning_effort: low`); alternatives: `deepseek-ai/DeepSeek-V4-Flash` ($0.09 / $0.018 cached / $0.18, accurate but 10-30 s per call), `Qwen/Qwen3-235B-A22B-Instruct-2507` ($0.09 / $0.55, 8 s for a 13-token reply), `meta-llama/Llama-3.3-70B-Instruct-Turbo` ($0.10 / $0.32, fast on short prompts, wrong on 1 of 6) |
 | 3 | none | no key, or `INSIGHT_OFFLINE=1` | rules + certified templates |
 
-Switch: set the key you want in `.env` (Anthropic wins if both are set); `INSIGHT_LLM_MODEL=Qwen/Qwen3-235B-A22B-Instruct-2507`
-for the fallback model; `INSIGHT_OFFLINE=1` forces the offline path; add the key name to `.env.example` if you copy this setup
+Switch: set the key you want in `.env` (Anthropic wins if both are set); `INSIGHT_LLM_MODEL=<DeepInfra model id>`
+to change the model (per-model request params live in `llm.MODEL_PARAMS`, extra ones via `INSIGHT_LLM_PARAMS='{"k": "v"}'`); `INSIGHT_OFFLINE=1` forces the offline path; add the key name to `.env.example` if you copy this setup
 (`DEEPINFRA_API_KEY=`). The key is only read from the environment and never logged, cached or committed.
 
 DeepInfra details: the system prompt is the first message and is identical for every question of the same kind (provider-side prefix
@@ -204,13 +211,32 @@ Cost controls (both mandatory, `tests/test_insight_llm.py`):
   caveat. `run_benchmark.py` prints the cumulative spend. Delete `data/llm_spend.json` only to reset the ledger for a new account.
 * Under pytest real requests are refused (a mock transport must be injected), so the test suite can never spend money.
 
-Observed (4 Oct): a full 21-question dev run costs about $0.02 (30k-token planner prompt, ~65% served from the provider's prefix
-cache). **Latency is the problem**: DeepInfra V4-Flash took about 17 s for the router call (p50, ~50 output tokens), 31 s for the SQL
-planner (p50, max 49 s), 24 s for doc answers; dev questions with 3 in parallel: metric_sql p50 53 s / p95 67 s, policy_doc p50 43 s,
-case_lookup 24 s, refusals 0 s, all 21: p50 43 s / p95 61 s. **The p95 <= 8 s target is missed with the LLM** (it is met offline).
-Levers, in order: a faster model (`INSIGHT_LLM_MODEL=Qwen/Qwen3-235B-A22B-Instruct-2507`, untested), skip the LLM router
-(the heuristic router had 30/30 routes right on the unseen set; saves one ~17 s call per question), keep the disk cache warm for
-demo questions (a cached answer returns in about 1 s). Offline numbers are in 6c.
+### Latency diagnosis and the fixes (4 Oct, `INSIGHT_LLM_MODEL` unset = gpt-oss-120b-Turbo)
+
+* **Not reasoning tokens.** DeepSeek-V4-Flash reported no reasoning tokens (router replies were 14-55 completion tokens) yet a
+  14-token reply took 9-18 s; `reasoning_effort: none` and `chat_template_kwargs: {thinking: false}` changed nothing. It is
+  provider-side queueing / time to first token. Same tiny probe: gpt-oss-120b-Turbo 0.5-3 s (with `reasoning_effort: low`; without it
+  the model burns its tokens on reasoning and may return empty or malformed JSON), Llama-3.3-70B-Turbo 1.2 s, Qwen3-235B 8 s.
+* **Model comparison on 6 dev questions** (BQ-004, 012 certified SQL; BQ-010 non-certified SQL; BQ-005 policy; BQ-024 refusal; BQ-016
+  case): DeepSeek 15-60 s per question; Llama-3.3-70B-Turbo 12-59 s (28k-token planner prompt is slow for it) and BQ-010 wrong
+  (all zeros); **gpt-oss-120b-Turbo 6/6 correct, 0-7 s (SQL 4.4-7.2 s, policy 1.6 s, case 3.0 s, refusal 0 s)**. Qwen was only probed
+  (8 s for a tiny reply), not run on the 6.
+* **Skip the router** (`scope_guard.confident_route`, `INSIGHT_SKIP_ROUTER=0` turns it off): the LLM router is not called when the
+  rules / heuristics are confident (certified-metric parse, policy keywords, incident, case id, or an explicit breakdown/period plus a
+  collections term). Hard refusals were already rule-based. Ambiguous questions still go to the router. No route mismatch on the 35
+  benchmark + 30 unseen questions.
+* **One planner call**: intent chips + SQL are one structured call (`SqlPlan`); retries only on a validation / execution error, and at
+  most one retry for an empty result (was two). The retry message now carries generic DuckDB hints (no integer + TIMESTAMP; charge-offs
+  are not on the snapshot_date). The yes/no verdict call is skipped for empty results (it used to produce a verdict from no data).
+* **max_tokens** capped at 3000 per call on DeepInfra (`INSIGHT_MAX_TOKENS_CAP`; outputs are 200-600 tokens).
+* **Result (serial, one question at a time, 35 benchmark questions, about 1/3 of the calls served from the disk cache so cached
+  doc answers show ~0 s)**: dev p50 4.7 s, p95 11.6 s, max 18.2 s; test split p50 4.2 s, p95 23.6 s; all 35 p50 4.7 s, p95 18.2 s. By
+  route: refusals 0 s, case_lookup 0-3.5 s, policy_doc 0-2.2 s (ops_incident 8 s), metric_sql typically 4-8 s. **The p95 <= 10 s target is
+  missed**: the tail is provider variance (the same planner prompt took 5.5 s once and 18.2 s another time, BQ-035) plus retries
+  (BQ-014 needed 3 planner calls: empty result, then a `SELECT c.*` validator rejection, then a good query = 23.6 s).
+* **Next levers for the tail**: shrink the 28k-token planner prompt by table (only the tables the question names, ~5k tokens; needs a
+  re-run of the dev set, about $0.10); a hedged duplicate request after ~8 s; keep demo questions warm in the disk cache (a cached
+  answer returns in about 1 s); fall back to the offline parser when a call passes ~12 s for a certified metric. Offline numbers are in 6c.
 
 ## 7. How to extend
 

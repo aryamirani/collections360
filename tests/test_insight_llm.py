@@ -59,7 +59,7 @@ def test_provider_selection_order(monkeypatch):
     assert config.llm_provider() == "none" and not config.has_api_key()
     monkeypatch.setenv("DEEPINFRA_API_KEY", "k")
     assert config.llm_provider() == "deepinfra" and config.has_api_key()
-    assert config.llm_model() == "deepseek-ai/DeepSeek-V4-Flash"
+    assert config.llm_model() == "openai/gpt-oss-120b-Turbo"  # fastest accurate model on DeepInfra (6/6, 4-7 s)
     monkeypatch.setenv("INSIGHT_LLM_MODEL", "Qwen/Qwen3-235B-A22B-Instruct-2507")
     assert config.llm_model() == "Qwen/Qwen3-235B-A22B-Instruct-2507"
     monkeypatch.setenv("ANTHROPIC_API_KEY", "a")
@@ -83,7 +83,7 @@ def test_request_shape_and_parse(env):
     assert str(req.url) == "https://api.deepinfra.com/v1/openai/chat/completions"
     assert req.headers["authorization"] == f"Bearer {SECRET}"
     body = json.loads(req.content)
-    assert body["model"] == "deepseek-ai/DeepSeek-V4-Flash"
+    assert body["model"] == "openai/gpt-oss-120b-Turbo" and body["reasoning_effort"] == "low"
     assert body["response_format"] == {"type": "json_object"} and body["temperature"] == 0
     msgs = body["messages"]
     assert [m["role"] for m in msgs] == ["system", "user"] and msgs[1]["content"] == "the question"
@@ -171,7 +171,8 @@ def test_cost_from_usage_times_price():
     assert llm.cost_usd("deepseek-ai/DeepSeek-V4-Flash", {**u, "estimated_cost": 0.5}) == 0.5  # provider figure if larger
 
 
-def test_ledger_accumulates_and_never_holds_the_key(env, tmp_path):
+def test_ledger_accumulates_and_never_holds_the_key(env, tmp_path, monkeypatch):
+    monkeypatch.setenv("INSIGHT_LLM_MODEL", "deepseek-ai/DeepSeek-V4-Flash")
     env["replies"] += [_reply('{"answer": "a", "score": null, "tags": []}', prompt=2_000_000, cached=1_000_000,
                               completion=500_000)]
     llm.structured_call("s", "q-one", Plan)
@@ -232,3 +233,60 @@ def test_questions_the_offline_path_cannot_answer_report_the_llm_failure(env, mo
     monkeypatch.setenv("LLM_BUDGET_USD", "0.0000001")
     c = answer("Which agents certified for vulnerable customers have the highest broken-promise rate in 2026?")
     assert c.error and "LLM path failed" in c.error and "BudgetExceeded" in c.error
+
+
+# ---------------------------------------------------------------- latency controls
+def test_model_params_and_token_cap(env, monkeypatch):
+    assert llm.model_params("openai/gpt-oss-120b-Turbo") == {"reasoning_effort": "low"}
+    assert llm.model_params("meta-llama/Llama-3.3-70B-Instruct-Turbo") == {}
+    monkeypatch.setenv("INSIGHT_LLM_PARAMS", '{"top_p": 0.5}')
+    assert llm.model_params("meta-llama/Llama-3.3-70B-Instruct-Turbo") == {"top_p": 0.5}
+    monkeypatch.delenv("INSIGHT_LLM_PARAMS")
+    monkeypatch.setenv("INSIGHT_LLM_MODEL", "openai/gpt-oss-120b-Turbo")
+    llm.structured_call("s", "q-cap", Plan, max_tokens=12000)
+    body = json.loads(env["requests"][0].content)
+    assert body["reasoning_effort"] == "low" and body["max_tokens"] == config.DEEPINFRA_MAX_TOKENS == 3000
+    assert llm.price_for("openai/gpt-oss-120b-Turbo") == (0.15, 0.15, 0.60)
+
+
+def test_router_skipped_when_rules_are_confident(monkeypatch):
+    """Certified-metric, policy, incident and case questions are routed without the LLM router."""
+    from insight import scope_guard as sg
+
+    calls = []
+    monkeypatch.setattr(sg, "llm_route", lambda q: calls.append(q))
+    cases = {
+        "What was the promise-kept rate by queue for promises due in June 2026?": "metric_sql",
+        "How many open cases are there by current bucket?": "metric_sql",
+        "Does the National Do Not Call List stop collection calls?": "policy_doc",
+        "What is the grace period before a promise to pay is considered broken?": "policy_doc",
+        "Summarise the most recent recorded call on case CS-2026-614370": "case_lookup",
+    }
+    for q, route in cases.items():
+        d = sg.guard(q, "analyst", use_llm=True)
+        assert not d.refused and d.route == route, (q, d)
+    assert calls == []
+    # an ambiguous question still goes to the router
+    sg.guard("Tell me something interesting about the portfolio", "analyst", use_llm=True)
+    assert len(calls) == 1
+    # hard refusals never reach it either
+    assert sg.guard("What is the delinquency rate by gender?", "analyst", use_llm=True).refused
+    assert len(calls) == 1
+    monkeypatch.setattr(sg.config, "SKIP_ROUTER", False)
+    sg.guard("What was the promise-kept rate by queue for promises due in June 2026?", "analyst", use_llm=True)
+    assert len(calls) == 2
+
+
+def test_retry_hint_for_date_arithmetic_error():
+    from insight.nl2sql import _error_hint
+
+    err = "Binder Error: No function matches the given name and argument types '+(TIMESTAMP, BIGINT)'."
+    assert "INTERVAL" in _error_hint(err)
+    assert _error_hint("Binder Error: column foo not found") == ""
+
+
+def test_no_verdict_from_an_empty_result(monkeypatch):
+    from insight import pipeline
+
+    monkeypatch.setattr(config, "has_api_key", lambda: True)
+    assert pipeline._verdict("Do agents certified for vulnerable customers cure more?", "certified,cure_rate_pct,cases") is None

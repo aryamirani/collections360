@@ -9,6 +9,7 @@ template; the template result is preferred when it runs (INSIGHT_PREFER_TEMPLATE
 from __future__ import annotations
 
 import os
+import re
 import time
 from dataclasses import dataclass, field
 
@@ -63,7 +64,8 @@ RULES = f"""Business rules and data conventions (apply them; they encode known d
    "Between 15 and 22 September" includes both days. "The N days before" a range = the N days immediately before it.
    If the question states no period at all, apply NO date filter (all history up to the snapshot); never invent one.
 2. Timestamp columns (contact_ts_local, ptp_created_ts, ...): filter with ts >= TIMESTAMP 'start' AND
-   ts < TIMESTAMP 'end + 1 day'. Date columns: BETWEEN DATE 'start' AND DATE 'end'. Use local time columns
+   ts < TIMESTAMP 'end + 1 day' (write the day after the end out as a literal; DuckDB cannot add an integer to a DATE
+   or TIMESTAMP, use INTERVAL 1 DAY if you must compute). Date columns: BETWEEN DATE 'start' AND DATE 'end'. Use local time columns
    (contact_ts_local, contact_hour_local) for customer-time questions.
 3. contact_history: `channel` (and channel_v2) are already unified = coalesce(channel_v2, channel) because the upstream
    column was renamed on 26-Sep-2026; write coalesce(channel_v2, channel) or channel. Outbound calls =
@@ -256,6 +258,15 @@ def _plan(question: str, role: str, feedback: str | None, prev: SqlPlan | None) 
         effort=config.EFFORT_SQL, max_tokens=12000, tag="nl2sql")
 
 
+def _error_hint(err: str) -> str:
+    """A generic DuckDB hint for the planner's retry (the model tends to repeat the same mistake)."""
+    e = err or ""
+    if re.search(r"No function matches.*\+\((TIMESTAMP|DATE),", e) or "(TIMESTAMP, BIGINT)" in e or "(DATE, BIGINT)" in e:
+        return (" Hint: DuckDB cannot add an integer to a DATE/TIMESTAMP; write the bound as a literal "
+                "(e.g. TIMESTAMP '2026-09-23') or use INTERVAL 1 DAY.")
+    return ""
+
+
 def answer_sql(question: str, role: str = "analyst") -> SqlResult:
     """LLM plan -> validated SQL -> result, with retries and the certified-template path."""
     t0 = time.time()
@@ -278,9 +289,13 @@ def answer_sql(question: str, role: str = "analyst") -> SqlResult:
             te = time.time()
             cols, rows, tables, executed = run_sql(plan.sql)
             timings[f"sql_{attempt}"] = int((time.time() - te) * 1000)
-            if not rows and attempt < MAX_RETRIES:
+            if not rows and attempt == 0:  # one retry for an empty result: more only adds latency
                 feedback = ("the query returned 0 rows. Check filter values against the listed column values "
                             "(case, spelling), date ranges, and the channel/direction conventions.")
+                if re.search(r"charge_?off", plan.sql, re.I) and re.search(r"snapshot_date\s*=", plan.sql, re.I):
+                    feedback += (" Closed and charged-off card/loan accounts keep an older snapshot_date than "
+                                 + config.SNAPSHOT_ISO + ", so do not restrict charge-off questions to snapshot_date = "
+                                 + config.SNAPSHOT_ISO + " (filter on chargeoff_flag / chargeoff_date instead).")
                 last_err = "empty result"
                 continue
             last_err = None
@@ -288,7 +303,7 @@ def answer_sql(question: str, role: str = "analyst") -> SqlResult:
         except Exception as e:  # validation or execution error -> retry with the message
             last_exc = e
             last_err = str(e).splitlines()[0][:500]
-            feedback = f"the SQL failed: {last_err}"
+            feedback = f"the SQL failed: {last_err}" + _error_hint(last_err)
     if plan is None or last_err not in (None, "empty result"):
         if isinstance(last_exc, roles.RoleViolation):
             raise last_exc  # the role's policy forbids what was asked: surface as a refusal

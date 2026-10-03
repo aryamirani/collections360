@@ -54,6 +54,8 @@ MODEL_MAIN = os.environ.get("INSIGHT_MODEL_MAIN", "claude-sonnet-5-5")
 MODEL_ROUTER = os.environ.get("INSIGHT_MODEL_ROUTER", "claude-sonnet-5-5")
 EFFORT_SQL = os.environ.get("INSIGHT_EFFORT_SQL", "medium")
 EFFORT_ROUTER = os.environ.get("INSIGHT_EFFORT_ROUTER", "low")
+# Skip the LLM scope router when the rules / heuristic router are confident (certified metric, policy keywords, ...).
+SKIP_ROUTER = os.environ.get("INSIGHT_SKIP_ROUTER", "1") not in ("0", "false", "no")
 EFFORT_DOCS = os.environ.get("INSIGHT_EFFORT_DOCS", "low")
 USE_FALLBACKS = os.environ.get("INSIGHT_LLM_FALLBACKS", "1") not in ("0", "false", "no")
 LLM_LOG = DATA / "logs" / "insight_llm.jsonl"
@@ -61,7 +63,8 @@ LLM_LOG = DATA / "logs" / "insight_llm.jsonl"
 # DeepInfra (OpenAI-compatible) provider, used when ANTHROPIC_API_KEY is absent and DEEPINFRA_API_KEY is set.
 # Pricing and the cumulative-spend cap live in insight/llm.py; the key is read from the environment only.
 DEEPINFRA_URL = os.environ.get("DEEPINFRA_URL", "https://api.deepinfra.com/v1/openai/chat/completions")
-DEEPINFRA_MODEL_DEFAULT = "deepseek-ai/DeepSeek-V4-Flash"
+DEEPINFRA_MODEL_DEFAULT = "openai/gpt-oss-120b-Turbo"
+DEEPINFRA_MAX_TOKENS = int(os.environ.get("INSIGHT_MAX_TOKENS_CAP", "3000"))  # per-call output cap on DeepInfra
 LLM_CACHE_DIR = DATA / "cache" / "llm"        # data/cache/llm/<sha256(model+messages)>.json
 LLM_SPEND_FILE = DATA / "llm_spend.json"      # cumulative spend ledger (hard cap LLM_BUDGET_USD)
 

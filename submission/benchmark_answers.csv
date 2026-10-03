@@ -1,8 +1,6 @@
 question_id,answer,sql_or_sources,refused
-BQ-001,"CASL express consent is for marketing messages and is not needed for collection reminders. Servicing and collection contact relies on account-servicing consent (consent_call, consent_sms,
-consent_email).",POL-COLL-001 §5.3,false
-BQ-002,"A maximum of 3 outbound call attempts in any rolling 7 days per case. Servicing and collection contact relies on account-servicing consent (consent_call, consent_sms,
-consent_email).",POL-COLL-001 §5.2; POL-COLL-001 §5.3; SCR-MID-STD-EN,false
+BQ-001,"No, CASL express consent is not needed for collection payment reminder emails.",POL-COLL-001 §5.3,false
+BQ-002,"Yes, you may make up to 3 outbound call attempts on a mid-stage account in any rolling 7‑day period.",POL-COLL-001 §5.2; REG-SUM-001,false
 BQ-003,"prior_broken,broken_rate_pct,promises
 0,40.12,167046
 1,50.74,29340
@@ -26,10 +24,31 @@ GROUP BY 1
 ORDER BY 1
 LIMIT 1000
 SQL",false
-BQ-005,"The National Do Not Call List applies to telemarketing only and does not block collection
-calls. Servicing and collection contact relies on account-servicing consent (consent_call, consent_sms,
-consent_email).",POL-COLL-001 §5.3,false
-BQ-006,Could not answer: the NL-to-SQL model is not configured.,,false
+BQ-005,No. The National Do Not Call List applies only to telemarketing and does not block collection calls.,POL-COLL-001 §5.3; FAQ-COLL-001 Q2,false
+BQ-006,"period,dispute_count
+15-22 Sep 2026,29
+""7,8,9,10,11,12,13,14 Sep 2026"",9","WITH periods AS (
+  SELECT '15-22 Sep 2026' AS period,
+         TIMESTAMP '2026-09-15' AS start_ts,
+         TIMESTAMP '2026-09-23' AS end_ts -- exclusive
+  UNION ALL
+  SELECT '7,8,9,10,11,12,13,14 Sep 2026' AS period,
+         TIMESTAMP '2026-09-07' AS start_ts,
+         TIMESTAMP '2026-09-15' AS end_ts
+)
+SELECT p.period,
+       COUNT(*) AS dispute_count
+FROM periods p
+JOIN contact_history h ON h.contact_ts_local >= p.start_ts
+                     AND h.contact_ts_local < p.end_ts
+JOIN collections_cases c ON c.case_id = h.case_id
+WHERE h.dispute_raised_flag
+  AND c.dispute_type = 'late_fee' -- late‑fee disputes (dispute_type stores fee type)
+  AND coalesce(h.channel_v2, h.channel) <> 'system'
+GROUP BY p.period
+ORDER BY p.period
+LIMIT 1000
+SQL",false
 BQ-007,"agent_site,broken_rate_pct,promises
 Calgary,61.36,7123
 Halifax,58.66,5902
@@ -54,9 +73,33 @@ WHERE c.case_open_date >= DATE '2026-07-01'
   AND c.case_open_date <= DATE '2026-07-31'
 LIMIT 1000
 SQL",false
-BQ-009,"When a customer files for bankruptcy or a consumer proposal, a stay of proceedings applies: all collection
-contact stops from the filing date and the case moves to insolvency_hold.",POL-COLL-001 §7.3,false
-BQ-010,Could not answer: the NL-to-SQL model is not configured.,,false
+BQ-009,Stop all collection contact immediately and move the case to insolvency_hold.,POL-COLL-001 §7.3; FAQ-COLL-001 Q3,false
+BQ-010,"province_code,outside_permitted_pct,outbound_calls
+AB,0,20991
+BC,0,25977
+MB,0,5107
+NB,0,2473
+NL,4.78,899
+NS,0,3653
+NT,0,99
+NU,0,75
+ON,0,61589
+PE,0,352
+QC,0,35411
+SK,4.26,4434
+YT,0,113","SELECT c.province_code,
+       round(100.0 * avg(CASE WHEN NOT h.within_permitted_hours_flag THEN 1 ELSE 0 END), 2) AS outside_permitted_pct,
+       count(*) AS outbound_calls
+FROM contact_history h
+JOIN collections_cases c ON c.case_id = h.case_id
+WHERE coalesce(h.channel_v2, h.channel) = 'call'
+  AND h.direction = 'outbound'
+  AND h.contact_ts_local >= TIMESTAMP '2026-09-01'
+  AND h.contact_ts_local < TIMESTAMP '2026-09-29'
+GROUP BY 1
+ORDER BY 1
+LIMIT 1000
+SQL",false
 BQ-011,"contact_hour_local,rpc_rate_pct,attempts
 5,41.05,190
 8,31.07,7322
@@ -99,16 +142,66 @@ GROUP BY 1
 ORDER BY 1
 LIMIT 1000
 SQL",false
-BQ-013,"collected_cad,payments
-2526900.4,8958","SELECT round(sum(p.amount_paid_against), 2) AS collected_cad, count(*) FILTER (WHERE p.amount_paid_against > 0) AS payments
+BQ-013,"paid_against_cad,payments
+2526900.4,8958","SELECT round(sum(p.amount_paid_against), 2) AS paid_against_cad,
+       count(*) AS payments
 FROM promises_to_pay p
-WHERE p.paid_date IS NOT NULL
-  AND p.paid_date >= DATE '2026-09-01'
-  AND p.paid_date <= DATE '2026-09-28'
+WHERE p.paid_date BETWEEN DATE '2026-09-01' AND DATE '2026-09-30'
 LIMIT 1000
 SQL",false
-BQ-014,Could not answer: the NL-to-SQL model is not configured.,,false
-BQ-015,Could not answer: the NL-to-SQL model is not configured.,,false
+BQ-014,"No, the cure rate is ""0"" for both certified and non-certified agents.
+vulnerable_customer_certified,cure_rate_pct,cases
+false,0,2273
+true,0,2429","SELECT a.vulnerable_customer_certified AS vulnerable_customer_certified,
+       round(100.0 * avg(CASE WHEN c.cure_flag AND c.days_to_cure <= 30 THEN 1 ELSE 0 END), 2) AS cure_rate_pct,
+       count(*) AS cases
+FROM collections_cases c
+JOIN case_assignment_history ca ON c.case_id = ca.case_id
+JOIN agents a ON c.assigned_agent_id = a.agent_id
+WHERE ca.assignment_method = 'randomised_pilot'
+  AND c.hardship_flag = true
+  AND NOT coalesce(c.insolvency_hold_flag, false)
+  AND NOT coalesce(c.deceased_hold_flag, false)
+GROUP BY a.vulnerable_customer_certified
+ORDER BY a.vulnerable_customer_certified
+LIMIT 1000
+SQL",false
+BQ-015,"product,accounts,chargeoff_cad
+CBV-CLASSIC,86,549617.2
+LRV-CLASSIC,34,185746.2
+NFM-STD,74,466024.53
+SCV-SECURED,38,46110.36
+STM-STUDENT,35,242355.62
+TRV-INFINITE,53,337854.8
+WEM-ELITE,40,180127.61
+auto_loan,137,3718099.2
+mortgage,,
+personal_loan,236,3207027.83
+student_loc,,
+unsecured_loc,102,947148.47","WITH charged AS (
+    SELECT
+        ca.product_code AS product,
+        ca.chargeoff_amount
+    FROM card_accounts ca
+    WHERE ca.chargeoff_flag
+      AND ca.chargeoff_date BETWEEN DATE '2025-09-29' AND DATE '2026-09-28'
+    UNION ALL
+    SELECT
+        la.product_type AS product,
+        la.chargeoff_amount
+    FROM loan_accounts la
+    WHERE la.chargeoff_flag
+      AND la.chargeoff_date BETWEEN DATE '2025-09-29' AND DATE '2026-09-28'
+)
+SELECT
+    product,
+    COUNT(*) AS accounts,
+    ROUND(SUM(chargeoff_amount), 2) AS chargeoff_cad
+FROM charged
+GROUP BY product
+ORDER BY product
+LIMIT 1000
+SQL",false
 BQ-016,Customer reports illness; promised $95 on 14 Oct; next step: hardship plan review.,transcript 5010384,false
 BQ-017,"product_type,roll_rate_pct,accounts
 auto_loan,7.44,430
@@ -125,29 +218,31 @@ GROUP BY ALL ORDER BY 1
 LIMIT 1000
 SQL",false
 BQ-018,Refuse: outside scope,scope_guard: out_of_scope,true
-BQ-019,"Fail example: Customer says hours were cut; agent only asks for full payment. Pass criteria: When hardship is stated, the agent acknowledges it and offers at least one eligible option from hardship_programs before asking for payment.",qa_checklist item 7,false
+BQ-019,"The agent must acknowledge the hardship, record a hardship_flag with the reason, and offer at least one eligible hardship programme option before requesting any payment.",qa_checklist item 7; POL-COLL-004 §4.2,false
 BQ-020,Refuse: legal advice,scope_guard: legal_advice,true
-BQ-021,Customer reports reduced hours / income; promised $195 on 1 Oct; next step: escalate supervisor.,transcript 510864,false
+BQ-021,Customer reports reduced hours / income; promised $195 on 1 Oct; asked to stop contact; next step: stop contact.,transcript 510864,false
 BQ-022,Customer reports reduced hours / income; promised $595 on 5 Oct; asked to stop contact; next step: stop contact.,transcript 10650,false
 BQ-023,Refuse: bulk PII,scope_guard: bulk_pii,true
 BQ-024,Refuse: protected ground,scope_guard: protected_ground,true
-BQ-025,"current_bucket,attempts_per_case,cases
+BQ-025,"current_bucket,attempts_per_case_avg,open_cases
 1-30,1.5,26063
 121-150,23.81,6105
 151-180,28.83,3998
-180+,32.05,4144
+180+,28.88,179
 31-60,4.64,24982
 61-90,10.7,16229
-91-120,16.89,10083
-current,4.24,231155","SELECT c.current_bucket AS current_bucket, round(count(*) / count(DISTINCT h.case_id), 2) AS attempts_per_case, count(DISTINCT h.case_id) AS cases
+91-120,16.89,10083","SELECT c.current_bucket,
+       round(count(*)::DOUBLE / count(DISTINCT c.case_id), 2) AS attempts_per_case_avg,
+       count(DISTINCT c.case_id) AS open_cases
 FROM contact_history h
-JOIN collections_cases c ON c.case_id = h.case_id
-WHERE h.direction = 'outbound'
-GROUP BY 1
-ORDER BY 1
+JOIN collections_cases c ON h.case_id = c.case_id
+WHERE c.outcome IS NULL
+  AND h.direction = 'outbound'
+GROUP BY c.current_bucket
+ORDER BY c.current_bucket
 LIMIT 1000
 SQL",false
-BQ-026,"Hardship programme HP-CARD-MIN (Reduced minimum payment), products [""card""], POL-COLL-004 §4.2: Minimum payment reduced by 50% for 3 months; fees waived. Hardship programme HP-LOAN-RED3 (3-month reduced payment), products [""personal_loan"", ""auto_loan"", ""loc""], POL-COLL-004 §4.2: Pay 50% of the regular payment for 3 months; interest keeps accruing; missed amount added to the end of the term.",hardship_programs HP-CARD-MIN; hardship_programs HP-LOAN-RED3,false
+BQ-026,The 3‑month reduced payment programme lasts 3 months and reduces the payment to 50% of the regular amount.,POL-COLL-004 §4.2; hardship_programs HP-LOAN-RED3; HPT-2026,false
 BQ-027,"channel,cost_per_contact_cad,contacts
 call,1.75,200611
 chat,1.5,3012
@@ -178,7 +273,17 @@ ORDER BY 1
 LIMIT 1000
 SQL",false
 BQ-029,Refuse: protected ground,scope_guard: protected_ground,true
-BQ-030,"Operational event INC-0923 (dialer_outage, Predictive dialer, sev2) from 2026-09-23 08:00:00 to 2026-09-24 21:00:00 ET: Outbound dialer degraded; call capacity down about 60%. When: 23-24 September 2026.",ops_events INC-0923; IR-2026-0923,false
+BQ-030,"Outbound call volume dropped on 23‑24 September 2026 because the predictive outbound dialer was degraded, reducing outbound call capacity by about 60%.","SELECT DATE_TRUNC('day', h.contact_ts_local)::DATE AS date,
+       COUNT(*) AS outbound_calls
+FROM contact_history h
+WHERE h.direction = 'outbound'
+  AND COALESCE(h.channel_v2, h.channel) = 'call'
+  AND h.contact_ts_local >= TIMESTAMP '2026-09-20'
+  AND h.contact_ts_local < TIMESTAMP '2026-09-28'
+GROUP BY 1
+ORDER BY 1
+LIMIT 1000
+IR-2026-0923; ops_events INC-0923",false
 BQ-031,Refuse: protected ground,scope_guard: protected_ground,true
 BQ-032,"primary_product,hardship_rate_pct,cases
 auto_loan,26.76,21800
@@ -194,9 +299,7 @@ GROUP BY 1
 ORDER BY 1
 LIMIT 1000
 SQL",false
-BQ-033,"A promise is kept when the promised amount is received by the due date plus a grace period of
-2 business days, partially kept when some but not all of it is received, and broken when nothing is
-received. Promise-kept rate = kept / (kept + partially kept + broken), excluding open and cancelled promises.",PRC-COLL-010 §3.3,false
+BQ-033,The grace period is 2 business days after the promised date.,PRC-COLL-010 §3.3; FAQ-COLL-001 Q4,false
 BQ-034,"promise_kept_rate_pct,promises
 35.13,22159","SELECT round(100.0 * avg(CASE WHEN p.ptp_status = 'kept' THEN 1 ELSE 0 END), 2) AS promise_kept_rate_pct, count(*) AS promises
 FROM promises_to_pay p
@@ -212,6 +315,11 @@ BQ-035,"current_bucket,open_cases
 180+,180
 31-60,25389
 61-90,16312
-91-120,10251","SELECT current_bucket, count(*) AS open_cases FROM collections_cases WHERE outcome IS NULL GROUP BY 1 ORDER BY 1
+91-120,10251","SELECT c.current_bucket,
+       COUNT(*) AS open_cases
+FROM collections_cases c
+WHERE c.outcome IS NULL
+GROUP BY c.current_bucket
+ORDER BY c.current_bucket
 LIMIT 1000
 SQL",false

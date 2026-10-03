@@ -151,7 +151,24 @@ def structured_call(
 PRICES = {
     "deepseek-ai/DeepSeek-V4-Flash": (0.09, 0.018, 0.18),
     "Qwen/Qwen3-235B-A22B-Instruct-2507": (0.09, 0.09, 0.55),
+    "openai/gpt-oss-120b-Turbo": (0.15, 0.15, 0.60),
+    "meta-llama/Llama-3.3-70B-Instruct-Turbo": (0.10, 0.10, 0.32),
 }
+# Extra request parameters per model (prefix match; INSIGHT_LLM_PARAMS='{"k": "v"}' overrides). gpt-oss is a reasoning
+# model: reasoning tokens are billed as output and count against max_tokens, so keep its effort low.
+MODEL_PARAMS = {"openai/gpt-oss": {"reasoning_effort": "low"}}
+
+
+def model_params(model: str) -> dict:
+    out: dict = {}
+    for prefix, extra in MODEL_PARAMS.items():
+        if model.startswith(prefix):
+            out.update(extra)
+    try:
+        out.update(json.loads(os.environ.get("INSIGHT_LLM_PARAMS") or "{}"))
+    except ValueError:
+        pass
+    return out
 DEFAULT_PRICE = (1.00, 1.00, 3.00)
 
 _ledger_lock = threading.Lock()
@@ -387,9 +404,11 @@ def _deepinfra_call(system, user: str, output_model: type[T], model: str | None,
     parts = [system] if isinstance(system, str) else list(system)
     sys_text = "\n\n".join(p for p in parts if p) + _schema_instruction(output_model)
     messages = [{"role": "system", "content": sys_text}] + list(history or []) + [{"role": "user", "content": user}]
+    max_tokens = min(max_tokens, config.DEEPINFRA_MAX_TOKENS)  # output is a few hundred tokens: a cap bounds the tail
+    extra = model_params(model)
     body = {"model": model, "messages": messages, "max_tokens": max_tokens, "temperature": 0,
-            "response_format": {"type": "json_object"}}
-    key = _cache_key(model, messages, {"format": "json_object", "max_tokens": max_tokens, "temperature": 0})
+            "response_format": {"type": "json_object"}, **extra}
+    key = _cache_key(model, messages, {"format": "json_object", "max_tokens": max_tokens, "temperature": 0, **extra})
     t0 = time.time()
     hit = _cache_get(key)
     if hit is not None and isinstance(hit.get("content"), str):

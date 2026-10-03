@@ -360,6 +360,28 @@ def heuristic_route(question: str) -> str:
     return "metric_sql"
 
 
+def confident_route(question: str) -> str | None:
+    """A route decided without the LLM router: only when the question clearly is a certified-metric question, a
+    policy / programme question, an incident question, or a data question with an explicit breakdown or period AND a
+    collections term. Hard refusals were already handled by `rule_check`. None = ambiguous: ask the LLM router."""
+    q = question
+    if CASE_ID.search(q) and _CASE_SUMMARY.search(q):
+        return "case_lookup"
+    h = heuristic_route(q)
+    if h in ("ops_incident", "policy_doc"):
+        return h
+    from insight.offline_intent import parse_intent
+
+    try:
+        if parse_intent(q) is not None:
+            return "metric_sql"
+    except Exception:
+        pass
+    if _DATA_STRONG.search(q) and _DOMAIN_CUE.search(q):
+        return "metric_sql"
+    return None
+
+
 def llm_route(question: str) -> RouterOutput | None:
     if not config.has_api_key():
         return None
@@ -416,6 +438,11 @@ def guard(question: str, role: str = "analyst", use_llm: bool = True, access=Non
     if d.route:
         return gate_route(access, d.route, question, d.trace) or d
     trace = list(d.trace)
+    if use_llm and config.SKIP_ROUTER:
+        c = confident_route(question)
+        if c:  # no router call: one LLM round trip less (the router was ~1/3 of a metric question's latency)
+            trace.append(f"heuristic_confident:{c}")
+            return gate_route(access, c, question, trace) or GuardDecision(False, route=c, trace=trace)
     r = llm_route(question) if use_llm else None
     if r is not None and r.route in VALID_ROUTES:
         trace.append(f"llm:{r.route}:{r.refusal_category or '-'}")

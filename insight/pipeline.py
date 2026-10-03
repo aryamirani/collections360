@@ -131,8 +131,8 @@ _YESNO = re.compile(r"^\s*(in [^,]+,\s*)?(do|does|did|is|are|was|were|has|have|h
 
 def _verdict(question: str, csv_text: str) -> str | None:
     """One-line yes/no verdict for comparative yes/no questions, numbers checked against the result."""
-    if not (_YESNO.search(question) and config.has_api_key()):
-        return None
+    if not (_YESNO.search(question) and config.has_api_key()) or csv_text.strip().count("\n") < 1:
+        return None  # not a yes/no question, no LLM, or an empty result (never invent a verdict from no data)
     from pydantic import BaseModel, Field
 
     from insight.llm import structured_call
