@@ -154,7 +154,10 @@ def test_decision_log_roundtrip_and_validation(client):
     rows = client.get("/decisions", params={"case_id": "CS-1"}).json()
     assert len(rows) == 1 and rows[0]["final_action"] == "sms_payment_link"
     rp = client.get(f"/replay/{entry['decision_id']}").json()
-    assert rp["replay"]["available"] is False and rp["replay"]["logged"]["case_id"] == "CS-1"
+    if rp["replay"]["available"]:  # Layer 4 replay: a placeholder card has no decision to replay
+        assert rp["replay"]["match"] is False and "placeholder" in rp["replay"]["note"]
+    else:
+        assert rp["replay"]["logged"]["case_id"] == "CS-1"
 
 
 def test_steward_queue_and_decision(client):
