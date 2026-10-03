@@ -21,9 +21,9 @@ from features import config
 if not (config.data_available() and config.ONLINE_DB.exists() and config.TRAINING_SET.exists()):
     pytest.skip("feature store not built (run `make features`)", allow_module_level=True)
 
-from features import definitions as d  # noqa: E402
-from features.offline import compute_for, load_training_set  # noqa: E402
-from features.online import get_online_features, online_case_ids, online_meta  # noqa: E402
+from features import definitions as d
+from features.offline import compute_for, load_training_set
+from features.online import get_online_features, online_case_ids, online_meta
 
 N_SAMPLE = 200
 

@@ -56,7 +56,7 @@ class FeatureView:
         return self.sql.format(spine=spine)
 
 
-def F(name, description, source, decision_allowed="yes", fill=None, dtype="DOUBLE") -> Feature:  # noqa: N802
+def F(name, description, source, decision_allowed="yes", fill=None, dtype="DOUBLE") -> Feature:
     src = tuple(source) if isinstance(source, (list, tuple)) else (source,)
     return Feature(name, description, src, decision_allowed, fill, dtype)
 

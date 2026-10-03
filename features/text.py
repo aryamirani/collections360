@@ -54,7 +54,7 @@ def normalise(text: str) -> str:
     return "".join(_norm_char(c) for c in text)
 
 
-_R = lambda p: re.compile(p)  # noqa: E731  (patterns are written for the normalised text)
+_R = lambda p: re.compile(p)
 _M = r"[a-z]{3,5}\.?"  # month token ("may", "apr", "juil.", "dec.")
 
 # (reason, pattern) -- the whole clause is matched so the evidence quote reads like the labelled one
@@ -224,7 +224,7 @@ def _first_unnegated(rx: re.Pattern, norm: str) -> re.Match | None:
     return None
 
 
-_FR_ABBR = re.compile(r"\b(?:en|depuis) (?:janv|f[ée]vr|avr|juil|sept|oct|nov|d[ée]c)\.$", re.I)
+_FR_ABBR = re.compile(r"\b(?:en|depuis) (?:janv|f[ée]vr|avr|juil|sept|oct|nov|d[ée]c)\.$", re.IGNORECASE)
 
 
 def _trim_quote(q: str) -> str:
@@ -468,10 +468,8 @@ def build(limit: int | None = None, verbose: bool = True) -> dict:
     parts.mkdir(parents=True, exist_ok=True)
     for old in parts.glob("*.parquet"):
         old.unlink()
-    i = 0
-    for rows in _batches_notes(con, limit):
+    for i, rows in enumerate(_batches_notes(con, limit), start=1):
         _write_part(con, rows, parts / f"notes_{i:03d}.parquet")
-        i += 1
         if verbose:
             print(f"[text] notes batch {i} ({time.time() - t0:.0f}s)")
     t_notes = time.time() - t0
@@ -533,7 +531,7 @@ def _pr(pred: list[bool], gold: list[bool]) -> dict:
     prec = tp / (tp + fp) if tp + fp else None
     rec = tp / (tp + fn) if tp + fn else None
     f1 = 2 * prec * rec / (prec + rec) if prec and rec else None
-    r = lambda x: None if x is None else round(x, 3)  # noqa: E731
+    r = lambda x: None if x is None else round(x, 3)
     return {"precision": r(prec), "recall": r(rec), "f1": r(f1), "tp": tp, "fp": fp, "fn": fn, "n": len(gold)}
 
 
@@ -560,7 +558,7 @@ def _score(df: pd.DataFrame, has_baseline: bool) -> dict:
         if has_baseline and f"b_{p[2:]}" in df:
             out[name]["baseline"] = _pr(df[f"b_{p[2:]}"].tolist(), df[g].tolist())
     n = len(df)
-    acc = lambda a, b: round(float((df[a].fillna("none") == df[b].fillna("none")).mean()), 3) if n else None  # noqa
+    acc = lambda a, b: round(float((df[a].fillna("none") == df[b].fillna("none")).mean()), 3) if n else None
     out["hardship_level_accuracy"] = acc("p_level", "g_level")
     hard = df[df["g_hardship_clear"] & df["p_hardship_clear"]]
     out["hardship_reason_accuracy_on_tp"] = round(float((hard["p_reason"] == hard["g_reason"]).mean()), 3) \

@@ -11,15 +11,14 @@ from __future__ import annotations
 import hashlib
 import json
 import time
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 import duckdb
 import pandas as pd
 
-from features import config
-from features import spine
-from features.config import sql_str
+from features import config, spine
 from features import definitions as d
+from features.config import sql_str
 
 
 def registry_hash() -> str:
@@ -118,7 +117,7 @@ def write_manifest(build: dict) -> dict:
     manifest = {
         "feature_set_version": config.FEATURE_SET_VERSION,
         "registry_hash": registry_hash(),
-        "built_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),  # technical metadata only
+        "built_at_utc": datetime.now(UTC).isoformat(timespec="seconds"),  # technical metadata only
         "snapshot_date": config.SNAPSHOT_DATE.isoformat(),
         "entity": "case_id at as_of_date; customer history via golden_customer_id",
         "as_of_rule": "every feature reads only rows with event time strictly before as_of_date; past outcomes "

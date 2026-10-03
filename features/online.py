@@ -18,10 +18,9 @@ from datetime import date
 
 import pandas as pd
 
-from features import config
-from features import offline, spine
-from features.config import sql_str
+from features import config, offline, spine
 from features import definitions as d
+from features.config import sql_str
 
 TABLE = "online_features"
 _local = threading.local()
