@@ -1,0 +1,1134 @@
+meta:
+  generated_by: features/definitions.py (write_feature_list). Do not edit by hand; edit the registry.
+  feature_set_version: fs-1.0.0
+  entity: case_id at as_of_date (customer history joined through golden_customer_id)
+  as_of_rule: only rows with event time strictly before as_of_date; past outcomes only if known before as_of_date
+  count: 107
+features:
+- feature_name: entry_dpd
+  entity: case_id
+  family: delinquency
+  feature_view: case_context
+  source:
+  - collections_cases.entry_dpd
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Days past due when the case entered collections
+- feature_name: entry_overdue
+  entity: case_id
+  family: delinquency
+  feature_view: case_context
+  source:
+  - collections_cases.entry_overdue
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Overdue amount (CAD) when the case entered collections
+- feature_name: accounts_in_case_count
+  entity: case_id
+  family: delinquency
+  feature_view: case_context
+  source:
+  - collections_cases.accounts_in_case_count
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Number of accounts in the case
+- feature_name: product
+  entity: case_id
+  family: delinquency
+  feature_view: case_context
+  source:
+  - collections_cases.primary_product
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: VARCHAR
+  description: Primary product of the case (categorical)
+- feature_name: case_open_reason
+  entity: case_id
+  family: delinquency
+  feature_view: case_context
+  source:
+  - collections_cases.case_open_reason
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: VARCHAR
+  description: 'Why the case opened: missed_payment / returned_pad / overlimit / manual (categorical)'
+- feature_name: case_dpd_asof
+  entity: case_id
+  family: delinquency
+  feature_view: case_context
+  source:
+  - collections_cases.entry_dpd
+  - contact_history.dpd_at_contact
+  - collections_cases.case_open_date
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: 'DPD at as_of: latest DPD seen on a contact for this case + days since, else entry DPD + days since open (=
+    entry_dpd at case open)'
+- feature_name: case_overdue_asof
+  entity: case_id
+  family: delinquency
+  feature_view: case_context
+  source:
+  - collections_cases.entry_overdue
+  - contact_history.overdue_at_contact
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: 'Overdue at as_of: latest overdue seen on a contact for this case, else entry overdue'
+- feature_name: prior_cases_total
+  entity: case_id
+  family: delinquency
+  feature_view: case_history
+  source:
+  - collections_cases.case_open_date
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Earlier collections cases of this customer (any product)
+- feature_name: prior_cases_365d
+  entity: case_id
+  family: delinquency
+  feature_view: case_history
+  source:
+  - collections_cases.case_open_date
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Earlier cases opened in the 365 days before as_of
+- feature_name: prior_cases_cured
+  entity: case_id
+  family: delinquency
+  feature_view: case_history
+  source:
+  - collections_cases.cure_date
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Earlier cases cured before as_of
+- feature_name: prior_cure_rate
+  entity: case_id
+  family: delinquency
+  feature_view: case_history
+  source:
+  - collections_cases.cure_date
+  - collections_cases.outcome_date
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Cured / closed among earlier cases closed before as_of
+- feature_name: prior_avg_days_to_cure
+  entity: case_id
+  family: delinquency
+  feature_view: case_history
+  source:
+  - collections_cases.days_to_cure
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Average days to cure of earlier cured cases
+- feature_name: prior_chargeoffs
+  entity: case_id
+  family: delinquency
+  feature_view: case_history
+  source:
+  - collections_cases.outcome
+  - collections_cases.outcome_date
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Earlier cases charged off before as_of
+- feature_name: days_since_prev_case
+  entity: case_id
+  family: delinquency
+  feature_view: case_history
+  source:
+  - collections_cases.case_open_date
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Days since the previous case opened
+- feature_name: ams_worst_dpd_last
+  entity: case_id
+  family: delinquency
+  feature_view: account_delinquency
+  source:
+  - account_monthly_snapshot.dpd
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Worst DPD across the customer's accounts at the latest quarter-end before as_of
+- feature_name: ams_worst_dpd_prev
+  entity: case_id
+  family: delinquency
+  feature_view: account_delinquency
+  source:
+  - account_monthly_snapshot.dpd
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Worst DPD at the quarter-end before that
+- feature_name: ams_worst_dpd_slope
+  entity: case_id
+  family: delinquency
+  feature_view: account_delinquency
+  source:
+  - account_monthly_snapshot.dpd
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Change in worst DPD between the last two quarter-ends (+ = worsening)
+- feature_name: ams_max_dpd_12m
+  entity: case_id
+  family: delinquency
+  feature_view: account_delinquency
+  source:
+  - account_monthly_snapshot.dpd
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Max DPD over quarter-ends in the 12 months before as_of
+- feature_name: ams_times_30dpd_12m
+  entity: case_id
+  family: delinquency
+  feature_view: account_delinquency
+  source:
+  - account_monthly_snapshot.dpd
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Account-quarters at 30+ DPD in the 12 months before as_of
+- feature_name: ams_times_60dpd_12m
+  entity: case_id
+  family: delinquency
+  feature_view: account_delinquency
+  source:
+  - account_monthly_snapshot.dpd
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Account-quarters at 60+ DPD in the 12 months before as_of
+- feature_name: ams_revolving_util_last
+  entity: case_id
+  family: delinquency
+  feature_view: account_delinquency
+  source:
+  - account_monthly_snapshot.balance
+  - account_monthly_snapshot.limit_or_original_amount
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Card + line of credit balance / limit at the latest quarter-end
+- feature_name: ams_debt_balance_last
+  entity: case_id
+  family: delinquency
+  feature_view: account_delinquency
+  source:
+  - account_monthly_snapshot.balance
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Total balance of credit products at the latest quarter-end
+- feature_name: ams_paid_to_min_last
+  entity: case_id
+  family: delinquency
+  feature_view: account_delinquency
+  source:
+  - account_monthly_snapshot.payment_made
+  - account_monthly_snapshot.minimum_due
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Payment made / minimum due at the latest quarter-end
+- feature_name: ams_overlimit_last
+  entity: case_id
+  family: delinquency
+  feature_view: account_delinquency
+  source:
+  - account_monthly_snapshot.overlimit_flag
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Accounts over limit at the latest quarter-end
+- feature_name: ams_days_since_snapshot
+  entity: case_id
+  family: delinquency
+  feature_view: account_delinquency
+  source:
+  - account_monthly_snapshot.month_end_date
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Age (days) of the latest quarter-end snapshot
+- feature_name: loan_instalments_due_180d
+  entity: case_id
+  family: payments
+  feature_view: loan_payments
+  source:
+  - loan_instalments.due_date
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Loan instalments due in the 180 days before as_of
+- feature_name: loan_paid_to_due_180d
+  entity: case_id
+  family: payments
+  feature_view: loan_payments
+  source:
+  - loan_instalments.paid_amount
+  - loan_instalments.due_amount
+  - loan_instalments.paid_date
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Amount paid (before as_of) / amount scheduled, 180 days
+- feature_name: loan_unpaid_180d
+  entity: case_id
+  family: payments
+  feature_view: loan_payments
+  source:
+  - loan_instalments.paid_date
+  - loan_instalments.due_date
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Instalments due in 180 days and still unpaid at as_of
+- feature_name: loan_paid_late_180d
+  entity: case_id
+  family: payments
+  feature_view: loan_payments
+  source:
+  - loan_instalments.days_late_when_paid
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Instalments paid late (before as_of), 180 days
+- feature_name: loan_max_days_late_180d
+  entity: case_id
+  family: payments
+  feature_view: loan_payments
+  source:
+  - loan_instalments.days_late_when_paid
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Max days late of instalments paid before as_of, 180 days
+- feature_name: loan_nsf_180d
+  entity: case_id
+  family: payments
+  feature_view: loan_payments
+  source:
+  - loan_instalments.pad_result
+  - loan_instalments.pad_attempt_date
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Pre-authorised debit (PAD) attempts returned NSF, 180 days
+- feature_name: card_statements_due_6m
+  entity: case_id
+  family: payments
+  feature_view: card_payments
+  source:
+  - card_statements.due_date
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Card statements with a due date in the 180 days before as_of
+- feature_name: card_min_paid_rate_6m
+  entity: case_id
+  family: payments
+  feature_view: card_payments
+  source:
+  - card_statements.min_paid_flag
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Share of those statements where the minimum was paid by the due date
+- feature_name: card_full_paid_rate_6m
+  entity: case_id
+  family: payments
+  feature_view: card_payments
+  source:
+  - card_statements.paid_in_full_flag
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Share paid in full
+- feature_name: card_paid_to_min_6m
+  entity: case_id
+  family: payments
+  feature_view: card_payments
+  source:
+  - card_statements.amount_paid_by_due
+  - card_statements.minimum_due
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Amount paid by due date / minimum due, 6 months
+- feature_name: card_util_last
+  entity: case_id
+  family: payments
+  feature_view: card_payments
+  source:
+  - card_statements.closing_balance
+  - card_statements.credit_limit_at_statement
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Closing balance / credit limit on the latest statement before as_of
+- feature_name: card_dpd_at_statement_last
+  entity: case_id
+  family: payments
+  feature_view: card_payments
+  source:
+  - card_statements.dpd_at_statement
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: DPD on the latest statement before as_of
+- feature_name: card_cycles_delinquent_last
+  entity: case_id
+  family: payments
+  feature_view: card_payments
+  source:
+  - card_statements.cycles_delinquent_at_statement
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Cycles delinquent on the latest statement
+- feature_name: card_cash_advances_6m
+  entity: case_id
+  family: payments
+  feature_view: card_payments
+  source:
+  - card_statements.cash_advances_amount
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Cash advances (CAD) on statements in the 180 days before as_of
+- feature_name: txn_payroll_90d
+  entity: case_id
+  family: cashflow
+  feature_view: cashflow_transactions
+  source:
+  - transactions.txn_type
+  - transactions.amount
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Payroll credits (CAD) in the 90 days before as_of
+- feature_name: txn_payroll_prev_90d
+  entity: case_id
+  family: cashflow
+  feature_view: cashflow_transactions
+  source:
+  - transactions.txn_type
+  - transactions.amount
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Payroll credits in days 91-180 before as_of
+- feature_name: txn_payroll_change_ratio
+  entity: case_id
+  family: cashflow
+  feature_view: cashflow_transactions
+  source:
+  - transactions.txn_type
+  - transactions.amount
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Payroll last 90 days / previous 90 days - 1 (income drop < 0)
+- feature_name: txn_days_since_payroll
+  entity: case_id
+  family: cashflow
+  feature_view: cashflow_transactions
+  source:
+  - transactions.txn_type
+  - transactions.posting_date
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Days since the last payroll credit (within 180 days)
+- feature_name: txn_debt_payments_30d
+  entity: case_id
+  family: cashflow
+  feature_view: cashflow_transactions
+  source:
+  - transactions.txn_type
+  - transactions.amount
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Loan + card payments out of deposit accounts, 30 days
+- feature_name: txn_outflow_90d
+  entity: case_id
+  family: cashflow
+  feature_view: cashflow_transactions
+  source:
+  - transactions.direction
+  - transactions.amount
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Debits (CAD), 90 days
+- feature_name: txn_inflow_90d
+  entity: case_id
+  family: cashflow
+  feature_view: cashflow_transactions
+  source:
+  - transactions.direction
+  - transactions.amount
+  - transactions.txn_type
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Credits excl. government benefits (CAD), 90 days
+- feature_name: txn_net_flow_90d
+  entity: case_id
+  family: cashflow
+  feature_view: cashflow_transactions
+  source:
+  - transactions.direction
+  - transactions.amount
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Inflow - outflow, 90 days
+- feature_name: txn_pad_debits_90d
+  entity: case_id
+  family: cashflow
+  feature_view: cashflow_transactions
+  source:
+  - transactions.txn_type
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Pre-authorised debits, 90 days
+- feature_name: txn_balance_last
+  entity: case_id
+  family: cashflow
+  feature_view: cashflow_transactions
+  source:
+  - transactions.balance_after
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Sum of the latest balance on each deposit account before as_of
+- feature_name: salary_last_month_amount
+  entity: case_id
+  family: cashflow
+  feature_view: cashflow_salary
+  source:
+  - salary_credit_history.credit_amount_total
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Salary credits in the latest complete month before as_of
+- feature_name: salary_change_3m
+  entity: case_id
+  family: cashflow
+  feature_view: cashflow_salary
+  source:
+  - salary_credit_history.credit_amount_total
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Average of the last 3 months / previous 3 months - 1
+- feature_name: salary_gap_months_6m
+  entity: case_id
+  family: cashflow
+  feature_view: cashflow_salary
+  source:
+  - salary_credit_history.gap_flag
+  - salary_credit_history.credit_count
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Months without the usual salary credit, last 6 months
+- feature_name: payroll_delay_days
+  entity: case_id
+  family: cashflow
+  feature_view: cashflow_salary
+  source:
+  - salary_credit_history.first_credit_date
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Day of month of the latest first salary credit minus the average of the 6 months before (+ = paid later than
+    usual)
+- feature_name: bureau_score_last
+  entity: case_id
+  family: bureau
+  feature_view: bureau
+  source:
+  - bureau_history.risk_score
+  - external.risk_score
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Latest bureau risk score before as_of
+- feature_name: bureau_score_6m_ago
+  entity: case_id
+  family: bureau
+  feature_view: bureau
+  source:
+  - bureau_history.risk_score
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Latest score pulled at least 180 days before as_of
+- feature_name: bureau_score_change_6m
+  entity: case_id
+  family: bureau
+  feature_view: bureau
+  source:
+  - bureau_history.risk_score
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Score change over ~6 months (- = deteriorating)
+- feature_name: bureau_util_last
+  entity: case_id
+  family: bureau
+  feature_view: bureau
+  source:
+  - bureau_history.revolving_utilisation
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Revolving utilisation on the latest bureau pull
+- feature_name: bureau_delinquent_trades_last
+  entity: case_id
+  family: bureau
+  feature_view: bureau
+  source:
+  - bureau_history.delinquent_trades_count
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Delinquent trades on the latest pull
+- feature_name: bureau_hard_inquiries_6m_last
+  entity: case_id
+  family: bureau
+  feature_view: bureau
+  source:
+  - bureau_history.inquiries_hard_6m
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Hard inquiries in 6 months, latest pull
+- feature_name: bureau_days_since_pull
+  entity: case_id
+  family: bureau
+  feature_view: bureau
+  source:
+  - bureau_history.pull_date
+  - external.pull_date
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Days since the latest bureau pull
+- feature_name: ptp_count_365d
+  entity: case_id
+  family: promises
+  feature_view: promises
+  source:
+  - promises_to_pay.ptp_created_ts
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Promises made in the 365 days before as_of
+- feature_name: ptp_kept_count
+  entity: case_id
+  family: promises
+  feature_view: promises
+  source:
+  - promises_to_pay.ptp_status
+  - promises_to_pay.status_ts
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Promises kept (fully or partly) before as_of
+- feature_name: prior_broken_ptp_count
+  entity: case_id
+  family: promises
+  feature_view: promises
+  source:
+  - promises_to_pay.ptp_status
+  - promises_to_pay.status_ts
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Promises broken before as_of (3 years)
+- feature_name: ptp_kept_ratio
+  entity: case_id
+  family: promises
+  feature_view: promises
+  source:
+  - promises_to_pay.ptp_status
+  - promises_to_pay.status_ts
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Kept / (kept + broken) among promises resolved before as_of
+- feature_name: ptp_broken_90d
+  entity: case_id
+  family: promises
+  feature_view: promises
+  source:
+  - promises_to_pay.ptp_status
+  - promises_to_pay.status_ts
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Promises that broke in the 90 days before as_of
+- feature_name: ptp_open_count
+  entity: case_id
+  family: promises
+  feature_view: promises
+  source:
+  - promises_to_pay.ptp_status
+  - promises_to_pay.status_ts
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Promises still open at as_of
+- feature_name: ptp_open_amount
+  entity: case_id
+  family: promises
+  feature_view: promises
+  source:
+  - promises_to_pay.ptp_amount
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Amount (CAD) of promises open at as_of
+- feature_name: ptp_open_days_to_due
+  entity: case_id
+  family: promises
+  feature_view: promises
+  source:
+  - promises_to_pay.ptp_due_date
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Days from as_of to the earliest open promise's due date
+- feature_name: ptp_last_to_overdue_ratio
+  entity: case_id
+  family: promises
+  feature_view: promises
+  source:
+  - promises_to_pay.ptp_to_overdue_ratio
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Promise amount / overdue at creation, latest promise
+- feature_name: ptp_days_since_last
+  entity: case_id
+  family: promises
+  feature_view: promises
+  source:
+  - promises_to_pay.ptp_created_ts
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Days since the latest promise was made
+- feature_name: contacts_out_7d
+  entity: case_id
+  family: contactability
+  feature_view: contactability
+  source:
+  - contact_history.direction
+  - contact_history.contact_ts_utc
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Outbound contacts (all channels) in the 7 days before as_of
+- feature_name: contacts_out_30d
+  entity: case_id
+  family: contactability
+  feature_view: contactability
+  source:
+  - contact_history.direction
+  - contact_history.contact_ts_utc
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Outbound contacts, 30 days
+- feature_name: contacts_out_90d
+  entity: case_id
+  family: contactability
+  feature_view: contactability
+  source:
+  - contact_history.direction
+  - contact_history.contact_ts_utc
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Outbound contacts, 90 days
+- feature_name: contacts_inbound_90d
+  entity: case_id
+  family: contactability
+  feature_view: contactability
+  source:
+  - contact_history.direction
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Customer-initiated contacts (inbound call / IVR / chat), 90 days
+- feature_name: call_attempts_90d
+  entity: case_id
+  family: contactability
+  feature_view: contactability
+  source:
+  - contact_history.channel
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Outbound call attempts, 90 days
+- feature_name: call_rpc_rate_90d
+  entity: case_id
+  family: contactability
+  feature_view: contactability
+  source:
+  - contact_history.rpc_flag
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Right-party-contact rate of outbound calls, 90 days
+- feature_name: call_rpc_rate_daytime_365d
+  entity: case_id
+  family: contactability
+  feature_view: contactability
+  source:
+  - contact_history.rpc_flag
+  - contact_history.contact_hour_local
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: RPC rate of outbound calls before 17:00 local, 365 days
+- feature_name: call_rpc_rate_evening_365d
+  entity: case_id
+  family: contactability
+  feature_view: contactability
+  source:
+  - contact_history.rpc_flag
+  - contact_history.contact_hour_local
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: RPC rate of outbound calls from 17:00 local, 365 days
+- feature_name: rpc_count_365d
+  entity: case_id
+  family: contactability
+  feature_view: contactability
+  source:
+  - contact_history.rpc_flag
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Right-party contacts (any channel), 365 days
+- feature_name: days_since_rpc
+  entity: case_id
+  family: contactability
+  feature_view: contactability
+  source:
+  - contact_history.rpc_flag
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Days since the last right-party contact (within 365 days)
+- feature_name: sms_reply_rate_365d
+  entity: case_id
+  family: contactability
+  feature_view: contactability
+  source:
+  - contact_history.sms_reply_flag
+  - contact_history.sms_delivered_flag
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Replies / delivered SMS (contacts >= 7 days before as_of)
+- feature_name: payment_links_sent_365d
+  entity: case_id
+  family: contactability
+  feature_view: contactability
+  source:
+  - contact_history.payment_link_id
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Payment links sent (>= 7 days before as_of)
+- feature_name: link_click_rate_365d
+  entity: case_id
+  family: contactability
+  feature_view: contactability
+  source:
+  - contact_history.link_clicked_flag
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Payment-link click rate
+- feature_name: link_payment_rate_365d
+  entity: case_id
+  family: contactability
+  feature_view: contactability
+  source:
+  - contact_history.link_payment_flag
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Payment-link click -> payment rate (the honest digital signal; opens are inflated by Apple MPP)
+- feature_name: email_click_rate_365d
+  entity: case_id
+  family: contactability
+  feature_view: contactability
+  source:
+  - contact_history.email_clicked_flag
+  - contact_history.email_delivered_flag
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Email click rate among delivered emails (clicks, not opens)
+- feature_name: payments_on_contact_90d
+  entity: case_id
+  family: contactability
+  feature_view: contactability
+  source:
+  - contact_history.payment_taken_flag
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Contacts where a payment was taken, 90 days
+- feature_name: payment_amount_on_contact_90d
+  entity: case_id
+  family: contactability
+  feature_view: contactability
+  source:
+  - contact_history.payment_amount
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Amount paid on contacts (CAD), 90 days
+- feature_name: disputes_raised_365d
+  entity: case_id
+  family: contactability
+  feature_view: contactability
+  source:
+  - contact_history.dispute_raised_flag
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Contacts where a dispute was raised, 365 days
+- feature_name: complaints_raised_365d
+  entity: case_id
+  family: contactability
+  feature_view: contactability
+  source:
+  - contact_history.complaint_raised_flag
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Contacts where a complaint was raised, 365 days
+- feature_name: cease_requested_365d
+  entity: case_id
+  family: contactability
+  feature_view: contactability
+  source:
+  - contact_history.cease_request_flag
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: 1 if the customer asked to stop contact in the 365 days before as_of
+- feature_name: callbacks_requested_30d
+  entity: case_id
+  family: contactability
+  feature_view: contactability
+  source:
+  - contact_history.callback_requested_flag
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Callbacks requested by the customer, 30 days
+- feature_name: hardship_mentioned_contacts_90d
+  entity: case_id
+  family: contactability
+  feature_view: contactability
+  source:
+  - contact_history.hardship_mentioned_flag
+  decision_allowed: safeguard_only
+  owner: Layer 3
+  dtype: DOUBLE
+  description: 'Contacts where the agent coded a hardship mention, 90 days (safeguard only: may lower pressure, never raise
+    it)'
+- feature_name: text_docs_90d
+  entity: case_id
+  family: text
+  feature_view: text
+  source:
+  - agent_notes.note_text
+  - call_transcripts.turn.text
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Agent notes + call transcripts in the 90 days before as_of
+- feature_name: hardship_text_flag_90d
+  entity: case_id
+  family: text
+  feature_view: text
+  source:
+  - agent_notes.note_text
+  - call_transcripts.turn.text
+  decision_allowed: safeguard_only
+  owner: Layer 3
+  dtype: DOUBLE
+  description: 1 if a note/call in 90 days states a concrete hardship cause (job loss, reduced hours, illness, separation,
+    rate reset, disaster...)
+- feature_name: hardship_text_possible_90d
+  entity: case_id
+  family: text
+  feature_view: text
+  source:
+  - agent_notes.note_text
+  - call_transcripts.turn.text
+  decision_allowed: safeguard_only
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Notes/calls with possible hardship language ('money is tight'), 90 days
+- feature_name: hardship_text_flag_365d
+  entity: case_id
+  family: text
+  feature_view: text
+  source:
+  - agent_notes.note_text
+  - call_transcripts.turn.text
+  decision_allowed: safeguard_only
+  owner: Layer 3
+  dtype: DOUBLE
+  description: 1 if a concrete hardship cause was stated in 365 days
+- feature_name: hardship_text_reason_last
+  entity: case_id
+  family: text
+  feature_view: text
+  source:
+  - agent_notes.note_text
+  - call_transcripts.turn.text
+  decision_allowed: safeguard_only
+  owner: Layer 3
+  dtype: VARCHAR
+  description: Latest stated hardship reason (categorical)
+- feature_name: distress_text_90d
+  entity: case_id
+  family: text
+  feature_view: text
+  source:
+  - agent_notes.note_text
+  - call_transcripts.turn.text
+  decision_allowed: safeguard_only
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Notes/calls where the customer was distressed (crying, anxious), 90 days
+- feature_name: dispute_text_90d
+  entity: case_id
+  family: text
+  feature_view: text
+  source:
+  - agent_notes.note_text
+  - call_transcripts.turn.text
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Notes/calls raising a dispute (charge, late fee, payment not applied, fraud), 90 days
+- feature_name: complaint_text_90d
+  entity: case_id
+  family: text
+  feature_view: text
+  source:
+  - agent_notes.note_text
+  - call_transcripts.turn.text
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Notes/calls where the customer wants to complain, 90 days
+- feature_name: cease_request_text
+  entity: case_id
+  family: text
+  feature_view: text
+  source:
+  - agent_notes.note_text
+  - call_transcripts.turn.text
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: 1 if a note/call in 365 days records a request to stop contact
+- feature_name: insolvency_text_365d
+  entity: case_id
+  family: text
+  feature_view: text
+  source:
+  - agent_notes.note_text
+  - call_transcripts.turn.text
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: 1 if bankruptcy / consumer proposal was mentioned in 365 days
+- feature_name: broken_promise_language
+  entity: case_id
+  family: text
+  feature_view: text
+  source:
+  - agent_notes.note_text
+  - call_transcripts.turn.text
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Notes/calls with weak promise language ('maybe $X, not sure', 'will try to pay'), 90 days
+- feature_name: refusal_text_90d
+  entity: case_id
+  family: text
+  feature_view: text
+  source:
+  - agent_notes.note_text
+  - call_transcripts.turn.text
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Notes/calls where the customer refuses to pay, 90 days
+- feature_name: ptp_text_90d
+  entity: case_id
+  family: text
+  feature_view: text
+  source:
+  - agent_notes.note_text
+  - call_transcripts.turn.text
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Notes/calls with a promise amount, 90 days
+- feature_name: negative_sentiment_text_90d
+  entity: case_id
+  family: text
+  feature_view: text
+  source:
+  - agent_notes.note_text
+  - call_transcripts.turn.text
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Notes/calls with hostile or frustrated sentiment, 90 days
+- feature_name: stated_reason_text_last
+  entity: case_id
+  family: text
+  feature_view: text
+  source:
+  - agent_notes.note_text
+  - call_transcripts.turn.text
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: VARCHAR
+  description: 'Latest non-hardship stated delay reason: forgot / payroll_timing / travel / bank_error / dispute / refuses
+    / other (categorical)'
