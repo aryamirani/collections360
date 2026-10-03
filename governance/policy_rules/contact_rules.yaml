@@ -1,0 +1,317 @@
+# Collections contact guardrail: versioned, deterministic, owned by Compliance.
+# Read by decisioning/guardrail.py (no AI). Every rule has an id, a citation to the CURRENT policy version,
+# the columns it reads and its effect. Changing a rule = bump rule_version and add a changelog line.
+#
+# Effects:
+#   block:            remove actions from the allowed set. scope = all_collection | customer_contact |
+#                     payment_ask | channels:[...] | actions:[...]
+#   route:            the case goes to an internal routing action (route_to) before anything else
+#   require_approval: a human at `approval` level must approve the chosen action
+#   modify:           the action stays allowed but how it is done changes (dial mode, no voicemail, language)
+#   time:             constrains the contact window (hours, Sunday, statutory holiday)
+#   none:             explicit NON-blocker, traced as pass so the reviewer sees it was considered
+#
+# Column names are gold `c360_customer` (customer-level, most restrictive across linked records) and gold
+# `case_360`; the raw CRM flags behind gold `contact_restrictions` are read from silver `customers`
+# (bool_or over the person's CRM records) so the trace can name the exact flag.
+
+rule_set: collections_contact_guardrail
+rule_version: "2026.10.1"
+owner: Compliance
+status: approved
+effective_from: "2026-09-01"
+changelog:
+  - "2026.10.1 (2026-10-04): first version for Collections360 Layer 4 (POL-COLL-001 v3.0, POL-COLL-004 v4.2,
+    POL-COLL-007 v2.0, PRC-COLL-012 v1.4, REG-SUM-001 v2026.1 + QC annex)."
+
+sources:  # current versions only (reference_documents.csv: superseded_by is empty)
+  - {doc_id: POL-COLL-001, version: "3.0", effective_date: "2026-01-15", title: Collections Contact Policy}
+  - {doc_id: POL-COLL-004, version: "4.2", effective_date: "2026-03-01", title: Hardship and Vulnerable Customers Policy}
+  - {doc_id: POL-COLL-007, version: "2.0", effective_date: "2025-09-01", title: Complaints Handling in Collections}
+  - {doc_id: PRC-COLL-012, version: "1.4", effective_date: "2025-06-01", title: Dispute Handling Procedure}
+  - {doc_id: REG-SUM-001, version: "2026.1", effective_date: "2026-01-01", title: Provincial Collection Rules Summary}
+  - {doc_id: REG-SUM-001-QC, version: "2026.1", effective_date: "2026-01-01", title: Québec Annex}
+  - {doc_id: DC-COLL-360, version: "1.0", effective_date: "2026-09-28", title: Golden C360 data contract (Q4 most restrictive)}
+
+defaults:
+  permitted_call_start_local: "07:00"   # POL-COLL-001 §5.1
+  permitted_call_end_local: "21:00"
+  sunday_window_local: ["13:00", "17:00"]
+  evening_start_local: "17:00"           # split for call_daytime / call_evening
+  window_horizon_days: 14                # search this far ahead for the next permitted slot
+  decision_time_local: "09:00"           # nightly decisions are made for the as-of day from 09:00 local
+  time_zone_by_province:
+    NL: America/St_Johns
+    NS: America/Halifax
+    NB: America/Halifax
+    PE: America/Halifax
+    QC: America/Toronto
+    ON: America/Toronto
+    MB: America/Winnipeg
+    SK: America/Regina
+    AB: America/Edmonton
+    BC: America/Vancouver
+    YT: America/Whitehorse
+    NT: America/Yellowknife
+    NU: America/Iqaluit
+
+# code_lookups.contact_rule_set (silver) = <PROV>-STD-2026: 07:00-21:00, cap 3/7d; Sunday 13:00-17:00 or none.
+provincial_rule_sets:
+  sunday_calls_not_permitted: [QC, NL, NS, PE]   # QC: REG-SUM-001-QC §1 ("aucun appel de recouvrement le dimanche")
+  french_by_default: [QC]                         # REG-SUM-001-QC §1 ("service offert en français par défaut")
+
+# No collection contact on statutory holidays (POL-COLL-001 §5.1). 2026 dates match contact_history.stat_holiday_flag;
+# 2026-09-30 (National Day for Truth and Reconciliation) is named in the policy.
+stat_holidays:
+  - "2026-01-01"
+  - "2026-02-16"
+  - "2026-04-03"
+  - "2026-05-18"
+  - "2026-07-01"
+  - "2026-08-03"
+  - "2026-09-07"
+  - "2026-09-30"
+  - "2026-10-12"
+  - "2026-12-25"
+  - "2026-12-26"
+  - "2027-01-01"
+
+# Evaluated in this order. route priority = order of appearance among rules that fire.
+rules:
+  # ---------------------------------------------------------------- hard stops (cease, stay, deceased)
+  - id: GR-STAY-01
+    kind: restriction
+    description: Insolvency stay of proceedings (bankruptcy, consumer proposal, insolvency hold) stops all collection contact
+    citation: {doc_id: POL-COLL-001, section: "§7.3", version: "3.0"}
+    columns: [c360_customer.contact_restrictions, customers.bankruptcy_flag, customers.consumer_proposal_flag,
+              case_360.insolvency_hold_flag, case_360.case_status]
+    when:
+      restrictions_any: [insolvency_stay]
+      flags_any: [bankruptcy_flag, consumer_proposal_flag, insolvency_hold_flag]
+      case_status_in: [insolvency_hold]
+    effect: {type: block, scope: all_collection, route_to: route_to_representative}
+    reason: "A bankruptcy or consumer proposal is on file, so a stay of proceedings applies: all collection contact stops and the Licensed Insolvency Trustee handles the account"
+
+  - id: GR-DECEASED-01
+    kind: restriction
+    description: Deceased customer, all collection contact stops (estate handling)
+    citation: {doc_id: DC-COLL-360, section: "Q4", version: "1.0"}
+    columns: [c360_customer.contact_restrictions, customers.deceased_flag, case_360.deceased_hold_flag]
+    when:
+      restrictions_any: [deceased]
+      flags_any: [deceased_flag, deceased_hold_flag]
+    effect: {type: block, scope: all_collection, route_to: stop_contact}
+    reason: "The customer is recorded as deceased: collection contact stops and the case goes to estate handling"
+
+  - id: GR-REP-01
+    kind: restriction
+    description: Represented customer (credit counselling agency, lawyer, Licensed Insolvency Trustee, authorised third party), all contact goes through the representative
+    citation: {doc_id: POL-COLL-001, section: "§5.4", version: "3.0"}
+    columns: [c360_customer.contact_restrictions, customers.credit_counselling_agency_flag,
+              customers.legal_representative_flag, case_360.third_party_rep_flag]
+    when:
+      restrictions_any: [representative_only]
+      flags_any: [credit_counselling_agency_flag, legal_representative_flag, third_party_rep_flag]
+    effect: {type: block, scope: customer_contact, route_to: route_to_representative}
+    reason: "A credit counsellor, lawyer or trustee represents the customer, so all contact goes through the representative and nothing is sent to the customer directly"
+
+  - id: GR-CEASE-01
+    kind: restriction
+    description: Written cease-communication request stops calls, texts, emails and push (required letters continue)
+    citation: {doc_id: POL-COLL-001, section: "§5.4", version: "3.0"}
+    columns: [c360_customer.contact_restrictions, customers.cease_communication_flag, case_360.cease_contact_flag]
+    when:
+      restrictions_any: [cease]
+      flags_any: [cease_communication_flag, cease_contact_flag]
+    effect: {type: block, scope: "channels:[call, sms, email, push]", route_to: stop_contact}
+    reason: "The customer asked us in writing to stop contacting them (cease request); only required letters and statements continue"
+
+  # ---------------------------------------------------------------- dispute; fraud; complaint
+  - id: GR-DISPUTE-01
+    kind: restriction
+    description: Open dispute pauses payment requests and routes the case to the dispute investigation
+    citation: {doc_id: PRC-COLL-012, section: "§6.1", version: "1.4"}
+    columns: [c360_customer.contact_restrictions, case_360.dispute_flag, case_360.dispute_status]
+    when:
+      restrictions_any: [dispute_hold]
+      field_equals: {dispute_status: open}
+    effect: {type: block, scope: payment_ask, route_to: dispute_investigation}
+    reason: "The customer has an open dispute, so payment requests are paused until it is resolved"
+
+  - id: GR-FRAUD-01
+    kind: restriction
+    description: Fraud review pauses payment requests; fraud claims go to the fraud team
+    citation: {doc_id: PRC-COLL-012, section: "§6.1", version: "1.4"}
+    columns: [c360_customer.contact_restrictions, customers.fraud_victim_flag]
+    when:
+      restrictions_any: [fraud_review]
+      flags_any: [fraud_victim_flag]
+    effect: {type: block, scope: payment_ask, route_to: dispute_investigation}
+    reason: "A fraud review is open on this customer, so payment requests are paused and the fraud team investigates"
+
+  - id: GR-COMPLAINT-01
+    kind: restriction
+    description: Open complaint is escalated to a team lead, who approves any further contact
+    citation: {doc_id: POL-COLL-007, section: "§8.1", version: "2.0"}
+    columns: [case_360.complaint_flag]
+    when:
+      flags_any: [complaint_flag]
+    effect: {type: require_approval, approval: team_lead, scope: customer_contact}
+    reason: "The customer has complained: the complaint is escalated to a team lead, who approves any further contact"
+
+  # ---------------------------------------------------------------- consents
+  - id: GR-DNC-01
+    kind: restriction
+    description: Internal do-not-call list blocks calls
+    citation: {doc_id: POL-COLL-001, section: "§5.3", version: "3.0"}
+    columns: [c360_customer.contact_restrictions, customers.internal_do_not_call_flag]
+    when:
+      restrictions_any: [internal_do_not_call]
+      flags_any: [internal_do_not_call_flag]
+    effect: {type: block, scope: "channels:[call]"}
+    reason: "The customer is on the bank's internal do-not-call list"
+
+  - id: GR-CONSENT-CALL-01
+    kind: consent
+    description: Account-servicing call consent (consent_call; consent_call_mobile when the number is a mobile)
+    citation: {doc_id: POL-COLL-001, section: "§5.3", version: "3.0"}
+    columns: [c360_customer.consent_call, c360_customer.consent_call_mobile, c360_customer.primary_phone_type]
+    consent: consent_call
+    mobile_consent: consent_call_mobile
+    effect: {type: block, scope: "channels:[call]"}
+    reason: "The customer has not given consent to be called"
+
+  - id: GR-CONSENT-SMS-01
+    kind: consent
+    description: Account-servicing text consent (consent_sms)
+    citation: {doc_id: POL-COLL-001, section: "§5.3", version: "3.0"}
+    columns: [c360_customer.consent_sms]
+    consent: consent_sms
+    effect: {type: block, scope: "channels:[sms]"}
+    reason: "The customer has not given consent to receive text messages"
+
+  - id: GR-CONSENT-EMAIL-01
+    kind: consent
+    description: Account-servicing email consent (consent_email); a bounced email is not reachable
+    citation: {doc_id: POL-COLL-001, section: "§5.3", version: "3.0"}
+    columns: [c360_customer.consent_email, c360_customer.email_bounce_flag]
+    consent: consent_email
+    unreachable_flag: email_bounce_flag
+    effect: {type: block, scope: "channels:[email]"}
+    reason: "The customer has not given consent to be emailed, or their email bounced"
+
+  - id: GR-CONSENT-PUSH-01
+    kind: consent
+    description: App push consent (consent_push)
+    citation: {doc_id: POL-COLL-001, section: "§5.3", version: "3.0"}
+    columns: [c360_customer.consent_push]
+    consent: consent_push
+    effect: {type: block, scope: "channels:[push]"}
+    reason: "The customer has not allowed push notifications"
+
+  - id: GR-AUTODIAL-01
+    kind: autodialer
+    description: Without autodialer consent, calls are dialled manually (preview mode), never predictive/progressive
+    citation: {doc_id: POL-COLL-001, section: "§5.3", version: "3.0"}
+    columns: [c360_customer.consent_autodialer]
+    consent: consent_autodialer
+    effect: {type: modify, modification: "dial manually (preview mode); no predictive or progressive dialler"}
+    reason: "No autodialer consent: the agent dials manually"
+
+  - id: GR-REACH-01
+    kind: reachability
+    description: A channel needs a contact point on file (phone for call/SMS, email for email)
+    citation: {doc_id: DC-COLL-360, section: "Q6", version: "1.0"}
+    columns: [c360_customer.primary_phone_e164, c360_customer.email]
+    effect: {type: block, scope: "channels:[call, sms, email]"}
+    reason: "No valid phone number or email address on file for this channel"
+
+  # ---------------------------------------------------------------- hours, Sunday, holidays, caps
+  - id: GR-HOURS-01
+    kind: hours
+    description: Calls and texts only between permitted_call_start_local and permitted_call_end_local in the customer's own time zone (default 07:00-21:00)
+    citation: {doc_id: POL-COLL-001, section: "§5.1", version: "3.0"}
+    columns: [c360_customer.permitted_call_start_local, c360_customer.permitted_call_end_local,
+              c360_customer.time_zone, c360_customer.province_code, case_360.contact_rule_set]
+    applies_to_channels: [call, sms]
+    effect: {type: time}
+    reason: "Outside the permitted calling hours in the customer's local time"
+
+  - id: GR-SUNDAY-01
+    kind: sunday
+    description: Sunday calls/texts only if sunday_contact_permitted and the province allows them, and then only 13:00-17:00 local
+    citation: {doc_id: POL-COLL-001, section: "§5.1", version: "3.0"}
+    also_cites: {doc_id: REG-SUM-001-QC, section: "§1", version: "2026.1"}
+    columns: [c360_customer.sunday_contact_permitted, c360_customer.province_code, case_360.contact_rule_set]
+    applies_to_channels: [call, sms]
+    effect: {type: time}
+    reason: "No collection calls or texts on Sunday for this customer (or outside 13:00-17:00)"
+
+  - id: GR-HOLIDAY-01
+    kind: holiday
+    description: No collection contact on statutory holidays
+    citation: {doc_id: POL-COLL-001, section: "§5.1", version: "3.0"}
+    columns: [stat_holidays (this file), contact_events.stat_holiday_flag]
+    applies_to_channels: [call, sms, email, push, letter]
+    effect: {type: time}
+    reason: "Statutory holiday: no collection contact"
+
+  - id: GR-CAP-01
+    kind: contact_cap
+    description: At most 3 outbound call attempts per case in any rolling 7 days; automated reminders that ask for payment count as attempts
+    citation: {doc_id: POL-COLL-001, section: "§5.2", version: "3.0"}
+    columns: [contact_events.case_id, contact_events.direction, contact_events.channel,
+              contact_events.contact_ts_local, contact_events.payment_link_id, case_360.contact_cap_7d,
+              case_360.contacts_last_7d]
+    cap_default: 3
+    window_days: 7
+    effect: {type: block, scope: counts_toward_cap}
+    reason: "The contact limit of 3 attempts in 7 days has been reached for this case"
+
+  # ---------------------------------------------------------------- third-party disclosure; language
+  - id: GR-VOICEMAIL-01
+    kind: permission
+    description: Leave a voicemail only if voicemail_permitted (no debt details to third parties)
+    citation: {doc_id: POL-COLL-001, section: "§5.4", version: "3.0"}
+    columns: [c360_customer.voicemail_permitted]
+    permission: voicemail_permitted
+    effect: {type: modify, modification: "do not leave a voicemail", scope: "channels:[call]"}
+    reason: "Voicemail not permitted: debt details are never left where a third party could hear them"
+
+  - id: GR-WORK-01
+    kind: permission
+    description: Call a work number only if contact_at_work_permitted; if the only number is a work line, no calls
+    citation: {doc_id: POL-COLL-001, section: "§5.4", version: "3.0"}
+    columns: [c360_customer.contact_at_work_permitted, c360_customer.primary_phone_type]
+    permission: contact_at_work_permitted
+    effect: {type: modify, modification: "do not call the customer at work", scope: "channels:[call]"}
+    reason: "Contact at work is not permitted"
+
+  - id: GR-LANG-01
+    kind: language
+    description: Customers whose preferred language is French are served in French (Montréal site); Québec defaults to French
+    citation: {doc_id: POL-COLL-001, section: "§5.5", version: "3.0"}
+    also_cites: {doc_id: REG-SUM-001-QC, section: "§1", version: "2026.1"}
+    columns: [c360_customer.preferred_language, case_360.language_of_service, c360_customer.province_code]
+    effect: {type: modify, modification: "serve in French: French-speaking agent (Montréal site, routing RR-FR-01) and French templates"}
+    reason: "French-speaking customer: contact in French"
+
+  # ---------------------------------------------------------------- explicit NON-blockers
+  - id: NB-DNCL-01
+    kind: non_blocker
+    description: National Do Not Call List applies to telemarketing only; it does NOT block collection contact
+    citation: {doc_id: POL-COLL-001, section: "§5.3", version: "3.0"}
+    columns: [customers.national_dncl_flag]
+    flag: national_dncl_flag
+    effect: {type: none}
+    reason: "On the National DNCL, which covers telemarketing only: collection calls are still allowed"
+
+  - id: NB-CASL-01
+    kind: non_blocker
+    description: CASL express consent is for marketing messages; it is NOT needed for collection reminders
+    citation: {doc_id: POL-COLL-001, section: "§5.3", version: "3.0"}
+    columns: [customers.casl_express_consent_email]
+    flag: casl_express_consent_email
+    flag_blocks_when: false
+    effect: {type: none}
+    reason: "No CASL express consent, which is only needed for marketing: collection emails are still allowed"
