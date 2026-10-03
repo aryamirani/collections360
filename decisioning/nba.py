@@ -488,6 +488,16 @@ def recommend(case_id: str, as_of: date = AS_OF_DATE) -> NBAResponse:
     t0 = _time.perf_counter()
     ctx = load_case_context(case_id, as_of)
     if ctx is None:
+        # Not in gold (gold not built, or a case only the silver/identity fallback knows): serve the glue's
+        # clearly marked placeholder (is_placeholder=True) rather than a made-up decision.
+        try:
+            from api import nba_provider, services
+
+            sctx = services.case_context(case_id)
+        except Exception:  # noqa: BLE001  degraded mode only; never fail the card
+            sctx = {}
+        if sctx:
+            return nba_provider.placeholder_nba(case_id, sctx)
         return NBAResponse(case_id=case_id, action="no_contact_wait", channel="none", confidence_flag="low",
                            explanation=f"No recommendation: case {case_id} is not in gold case_360 as of {as_of}.",
                            model_version=None, is_placeholder=False)
