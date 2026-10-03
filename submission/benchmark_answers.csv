@@ -149,7 +149,7 @@ FROM promises_to_pay p
 WHERE p.paid_date BETWEEN DATE '2026-09-01' AND DATE '2026-09-30'
 LIMIT 1000
 SQL",false
-BQ-014,"Yes, ""3.56"" is higher than ""2.15"".
+BQ-014,"Yes, 3.56 is higher than 2.15.
 certified_for_vulnerable_flag,cure_rate_pct,assignments
 false,2.15,1537
 true,3.56,1349","WITH eligible AS (

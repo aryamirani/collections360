@@ -152,7 +152,8 @@ def _verdict(question: str, csv_text: str) -> str | None:
     for n in re.findall(r"-?\d+(?:\.\d+)?", v.line):
         if not any(abs(float(n) - r) <= 0.051 for r in nums_res):
             return None  # number not in the result: do not show an unchecked claim
-    return v.line.strip() if v.line.strip()[:3].lower() in ("yes", "no ", "no,", "no.", "no:") else None
+    line = re.sub(r"[\"“”']\s*(-?\d+(?:\.\d+)?%?)\s*[\"“”']", r"\1", v.line.strip())  # "3.56" -> 3.56
+    return line if line[:3].lower() in ("yes", "no ", "no,", "no.", "no:") else None
 
 
 def _group_floor(role: str) -> int:
