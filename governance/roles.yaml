@@ -1,0 +1,148 @@
+# Roles and what each one can see and do. Read by governance/views.py (secure views), the API and the app.
+#
+# Column policy per role is by governance tag (governance/column_tags.yaml):
+#   show  - column passes through unchanged
+#   mask  - Direct PII is masked with the kind chosen by `masking` below
+#   drop  - column is removed from the view
+# `proxy` applies to columns flagged proxy: true (age, FSA geography, voice features, ...), whatever their tag.
+# `allow_columns` overrides a drop for named columns (e.g. analysts may group by province_code).
+#
+# Row scope: own_queue / own_team / all (see row_scopes). Aggregate-only roles get the same columns but the
+# Layer 2 validator must only run aggregate queries for them and suppress groups smaller than min_group_size.
+#
+# DuckDB has no row-level security: these views are a demo of the production pattern (Unity Catalog / Postgres
+# RLS). The Layer 2 validator allow-lists view names and blocks table functions such as read_parquet().
+
+version: 1
+as_of_date: '2026-09-28'
+
+defaults:
+  min_group_size: 10
+
+# Direct PII masking kinds, chosen by column-name regex (first match wins)
+masking:
+  - {pattern: 'hash|_ref$|masked', kind: redact}
+  - {pattern: 'phone', kind: phone_last4}
+  - {pattern: 'email', kind: email_domain}
+  - {pattern: 'dob|date_of_birth', kind: redact_digits}
+  - {pattern: 'note_text|^turns$|turn\.text|sms_reply_text|sms_text', kind: redact_text}
+  - {pattern: 'name', kind: initials}
+  - {pattern: '.*', kind: redact}
+
+row_scopes:
+  all: {}
+  own_queue:
+    description: Cases assigned to the signed-in agent, and the customers on those cases
+    params: [agent_id]
+    filters:   # first column present in the table wins; {cases} is the collections_cases / case_360 source
+      - {column: assigned_agent_id, sql: "assigned_agent_id = {agent_id}"}
+      - {column: case_id, sql: "case_id IN (SELECT case_id FROM {cases} WHERE assigned_agent_id = {agent_id})"}
+      - {column: open_case_id, sql: "open_case_id IN (SELECT case_id FROM {cases} WHERE assigned_agent_id = {agent_id})"}
+      - {column: coll_customer_ref, sql: "coll_customer_ref IN (SELECT coll_customer_ref FROM {cases} WHERE assigned_agent_id = {agent_id})"}
+      - {column: crm_customer_id, sql: "crm_customer_id IN (SELECT coll_customer_ref FROM {cases} WHERE assigned_agent_id = {agent_id})"}
+    otherwise: deny_if_pii   # reference tables (no customer data) stay visible; customer tables return no rows
+  own_team:
+    description: Cases assigned to the team lead's team
+    params: [team_id]
+    filters:
+      - {column: assigned_team, sql: "assigned_team = {team_id}"}
+      - {column: case_id, sql: "case_id IN (SELECT case_id FROM {cases} WHERE assigned_team = {team_id})"}
+      - {column: open_case_id, sql: "open_case_id IN (SELECT case_id FROM {cases} WHERE assigned_team = {team_id})"}
+      - {column: coll_customer_ref, sql: "coll_customer_ref IN (SELECT coll_customer_ref FROM {cases} WHERE assigned_team = {team_id})"}
+      - {column: crm_customer_id, sql: "crm_customer_id IN (SELECT coll_customer_ref FROM {cases} WHERE assigned_team = {team_id})"}
+    otherwise: deny_if_pii
+
+roles:
+  agent:
+    label: Collections agent
+    description: Works their own queue. Sees the customer 360 with masked PII, the NBA card, and decides on it.
+    columns: {Direct PII: mask, Quasi-identifier: show, Protected attribute: drop, Restricted: show, none: show}
+    proxy: drop
+    row_scope: own_queue
+    aggregate_only: false
+    read_only: false
+    tables: '*'
+    pages: [agent_desktop]
+    actions: [view_c360, view_nba, decide_nba, ask_case_question]
+
+  team_lead:
+    label: Team lead
+    description: Approves the nightly contact plan for their team before any SMS or email goes out; reviews overrides.
+    columns: {Direct PII: mask, Quasi-identifier: show, Protected attribute: drop, Restricted: show, none: show}
+    proxy: drop
+    row_scope: own_team
+    aggregate_only: false
+    read_only: false
+    tables: '*'
+    pages: [agent_desktop, team_lead]
+    actions: [view_c360, view_nba, approve_nightly_plan, review_overrides]
+
+  supervisor:
+    label: Supervisor
+    description: Approves hardship plans, settlements, legal referrals and stop-contact decisions.
+    columns: {Direct PII: mask, Quasi-identifier: show, Protected attribute: drop, Restricted: show, none: show}
+    proxy: drop
+    row_scope: all
+    aggregate_only: false
+    read_only: false
+    tables: '*'
+    pages: [agent_desktop, team_lead, supervisor, audit]
+    actions: [view_c360, view_nba, approve_hardship_plan, approve_settlement, approve_legal_referral,
+              approve_stop_contact]
+
+  analyst:
+    label: Analyst
+    description: Asks plain-English questions. Aggregates only, no PII, no protected attributes or proxies.
+    columns: {Direct PII: drop, Quasi-identifier: drop, Protected attribute: drop, Restricted: show, none: show}
+    proxy: drop
+    allow_columns: [province_code]
+    row_scope: all
+    aggregate_only: true
+    min_group_size: 10
+    read_only: true
+    tables: '*'
+    pages: [analyst]
+    actions: [ask]
+
+  strategy_analyst:
+    label: Strategy analyst
+    description: Same data access as analyst, plus champion/challenger (A/B) results for strategy decisions.
+    columns: {Direct PII: drop, Quasi-identifier: drop, Protected attribute: drop, Restricted: show, none: show}
+    proxy: drop
+    allow_columns: [province_code]
+    row_scope: all
+    aggregate_only: true
+    min_group_size: 10
+    read_only: true
+    tables: '*'
+    pages: [analyst]
+    actions: [ask, view_ab_results]
+
+  model_risk:
+    label: Model risk and compliance
+    description: >-
+      Read-only audit: decision log, replay, monitoring. The only role that sees protected attributes and
+      proxies, and only in aggregate, for offline fairness tests (Fairlearn). No direct PII.
+    columns: {Direct PII: drop, Quasi-identifier: show, Protected attribute: show, Restricted: show, none: show}
+    proxy: show
+    row_scope: all
+    aggregate_only: true
+    min_group_size: 10
+    read_only: true
+    purpose: fairness_testing_and_audit_only
+    tables: '*'
+    pages: [audit, analyst]
+    actions: [view_decision_log, replay_decision, run_fairness_tests, kill_switch]
+
+  data_steward:
+    label: Data steward
+    description: Reviews uncertain identity matches (0.70-0.95) and owns the match-review queue. Sees identifiers, not hardship or protected data.
+    columns: {Direct PII: show, Quasi-identifier: show, Protected attribute: drop, Restricted: drop, none: show}
+    proxy: drop
+    row_scope: all
+    aggregate_only: false
+    read_only: false
+    tables: [party_records, match_pairs, steward_queue, steward_decisions, identity_crosswalk, customers,
+             card_accounts, loan_accounts, deposit_accounts, external, c360_customer]
+    pages: [data_steward]
+    actions: [review_matches]

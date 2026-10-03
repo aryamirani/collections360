@@ -59,6 +59,18 @@ cd maple_data && unzip maple_collections_release.zip
 
 _Updated as work lands. Newest first._
 
+- **3 Oct 12:50 IST: PAUSED** (Arya went offline). All four agents were stopped mid-task. Their partial work is committed as WIP and has **not been run or tested yet**:
+  - `ingest/`: bronze loader + profiler written (`bronze.py`, `profile.py`, `common.py`, `keys.py`). Not run yet. dbt silver (`dbt/`) and DQ register (`dq/`) not started.
+  - `identity/`: config + nickname map only. Standardise, exact links, Splink, cluster and evaluate are not started.
+  - `insight/` + `eval/`: catalog (views over raw/silver with trap fixes), config, models (AnswerCard), formatting, governance helper, and `eval/scoring.py`. Scope guard, SQL generation, RAG, case look-up and `run_benchmark.py` are not started.
+  - `governance/`: tags (`column_tags.yaml` built from the dictionary), roles, views and checks are done and working. Still to do: governance tests, `contracts/c360_customer.yaml`, `api/`, `app/`, Makefile, CI.
+  - **To resume:** continue each workstream from its brief in PLAN.md §6. Each area should also write its `docs/handoff/<area>.md` (none exist yet).
+- **Ada HPC (IIIT, Arya's account) is set up for heavy full-data runs.** The Mac has 8 GB RAM, so use it for sample/dev work only.
+  - Code: `~/c360` on Ada, synced with `rsync -a --exclude .venv --exclude maple_data --exclude data --exclude .git ./ ada:~/c360/`
+  - Environment: the uv venv at `~/c360/.venv` (uv binary at `~/.local/bin/uv`), built on a compute node.
+  - Data: downloaded on Ada to `~/c360/maple_data/`. Slurm job **4752** (`c360-unzip`) unzips it and verifies the env; its log is `~/c360/ops/c360-unzip-4752.out`.
+  - Slurm: `-A research -p u22` (the `u22-cpu` partition rejects this account). Limits: 10 CPU, 32 GB RAM, 1 GPU.
+  - Run compute only via `sbatch`/`srun`, never on the login node.
 - **3 Oct 13:05 IST.** Four Arya-owned workstreams are running in parallel. Each keeps its own notes in `docs/handoff/`:
   - `layer1_silver.md`: bronze → silver (dbt, Parquet) + DQ issue register → `docs/data_quality_report.md`
   - `layer1_identity.md`: standardise → exact links → Splink → clusters → `identity_crosswalk` + steward queue + match eval

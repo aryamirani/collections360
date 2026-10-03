@@ -1,0 +1,48 @@
+"""Primary keys per table, from DATA_DICTIONARY.xlsx (sheet Columns, Key = PK*)."""
+
+PRIMARY_KEYS: dict[str, list[str]] = {
+    "customers": ["crm_customer_id"],
+    "card_accounts": ["card_account_id", "snapshot_date"],
+    "loan_accounts": ["loan_id", "snapshot_date"],
+    "deposit_accounts": ["deposit_account_id", "snapshot_date"],
+    "collections_cases": ["case_id"],
+    "contact_history": ["contact_id"],
+    "promises_to_pay": ["ptp_id"],
+    "agent_notes": ["note_id"],
+    "call_transcripts": ["transcript_id"],
+    "voice_samples": ["voice_sample_id"],
+    "external": ["bureau_request_id"],
+    "loan_instalments": ["loan_id", "instalment_no"],
+    "transactions": ["txn_id"],
+    "card_statements": ["card_account_id", "statement_date"],
+    "account_monthly_snapshot": ["account_id", "month_end_date"],
+    "bureau_history": ["bank_subject_ref", "pull_date"],
+    "salary_credit_history": ["deposit_account_id", "credit_month"],
+    "model_scores": ["score_id"],
+    "offers": ["offer_id"],
+    "metric_definitions": ["metric_id"],
+    "benchmark_questions": ["question_id"],
+    "reference_documents": ["doc_id"],
+    "hardship_programs": ["program_id", "version"],
+    "qa_checklist": ["item_no"],
+    "agents": ["agent_id"],
+    "case_assignment_history": ["assignment_id"],
+    "agent_shifts": ["shift_id"],
+    "channel_capacity": ["date", "channel", "time_band"],
+    "ops_events": ["event_id"],
+    "geo_reference": ["fsa"],
+    "code_lookups": ["code_type", "code"],
+}
+
+# Column used to place a row in time, for null-rate drift checks (last 7 days vs the 90 days before).
+EVENT_DATE_COL: dict[str, str] = {
+    "contact_history": "contact_ts_local",
+    "agent_notes": "note_ts",
+    "promises_to_pay": "ptp_created_ts",
+    "collections_cases": "case_open_date",
+    "offers": "offer_ts",
+    "model_scores": "score_date",
+    "case_assignment_history": "assigned_ts",
+    "call_transcripts": "call_start_ts",
+    "transactions": "posting_date",
+}

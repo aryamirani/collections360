@@ -1,0 +1,26 @@
+# Identity resolution settings (Layer 1, step 3). Read by identity/config.py.
+
+# Match-probability thresholds (Splink posterior probability).
+thresholds:
+  auto_link: 0.95        # p >= auto_link -> automatic link (if no guard fires)
+  steward_min: 0.70      # steward_min <= p < auto_link -> data-steward queue
+  predict_floor: 0.30    # pairs below this are not kept at all
+  eval_grid: [0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.98, 0.99, 0.995, 0.999]
+
+# Guards that stop an otherwise auto-linkable probabilistic pair (it goes to the steward instead).
+guards:
+  given_name_conflict: true     # both full given names present, no nickname/initial/JW>=0.85 agreement
+  dob_conflict: true            # both DOBs present and not exact / day-month swap / 1-edit typo
+  national_id_conflict: true    # cluster holds two CRM records with different national_id_hash
+
+# Splink training
+splink:
+  u_max_pairs: 2.0e+7
+  u_seed: 42
+  em_max_pairs: 3.0e+6
+  probability_two_random_records_match: 1.0e-6
+
+# DuckDB resource limits (shared 8 GB dev machine)
+duckdb:
+  memory_limit: 3GB
+  threads: 3

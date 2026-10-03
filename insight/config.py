@@ -1,0 +1,61 @@
+"""Paths, constants and settings for Layer 2 (Insight and NLP).
+
+Everything that depends on the environment is read here once, so the rest of the
+package can import plain constants. The business "today" is the snapshot date, never
+the wall clock.
+"""
+
+from __future__ import annotations
+
+import os
+from datetime import date
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+REPO = Path(__file__).resolve().parents[1]
+load_dotenv(REPO / ".env", override=False)
+
+RAW = REPO / "maple_data" / "maple_collections_release"
+RAW_DATA = RAW / "data"
+RAW_FILES = RAW / "files"
+DOCS_DIR = RAW_FILES / "docs"
+TRANSCRIPTS_DIR = RAW_FILES / "transcripts"
+SCHEMA_JSON = RAW / "schema" / "schema.json"
+DICTIONARY_XLSX = RAW / "DATA_DICTIONARY.xlsx"
+LABELS = RAW / "labels"
+
+DATA = REPO / "data"
+SILVER = DATA / "silver"
+CACHE = DATA / "cache" / "insight"  # typed Parquet copies of the raw CSVs (gitignored)
+TMP = DATA / "tmp"
+
+SNAPSHOT_DATE = date(2026, 9, 28)
+SNAPSHOT_ISO = SNAPSHOT_DATE.isoformat()
+
+# DuckDB limits for the shared 8 GB dev machine.
+DUCKDB_MEMORY = os.environ.get("INSIGHT_DUCKDB_MEMORY", "2GB")
+DUCKDB_THREADS = int(os.environ.get("INSIGHT_DUCKDB_THREADS", "2"))
+QUERY_TIMEOUT_S = float(os.environ.get("INSIGHT_QUERY_TIMEOUT_S", "90"))
+
+# Which physical source the views read: "auto" (silver > cache > raw), "silver", "raw"
+# (raw = cache if built, else the release CSV/Parquet files).
+SOURCE_MODE = os.environ.get("INSIGHT_SOURCE", "auto").lower()
+
+# LLM settings. Model ids come from HANDOFF.md.
+MODEL_MAIN = os.environ.get("INSIGHT_MODEL_MAIN", "claude-sonnet-5-5")
+MODEL_ROUTER = os.environ.get("INSIGHT_MODEL_ROUTER", "claude-sonnet-5-5")
+EFFORT_SQL = os.environ.get("INSIGHT_EFFORT_SQL", "medium")
+EFFORT_ROUTER = os.environ.get("INSIGHT_EFFORT_ROUTER", "low")
+EFFORT_DOCS = os.environ.get("INSIGHT_EFFORT_DOCS", "low")
+USE_FALLBACKS = os.environ.get("INSIGHT_LLM_FALLBACKS", "1") not in ("0", "false", "no")
+LLM_LOG = DATA / "logs" / "insight_llm.jsonl"
+
+# Result shaping
+MAX_RESULT_ROWS = int(os.environ.get("INSIGHT_MAX_RESULT_ROWS", "200"))
+DEFAULT_LIMIT = 1000
+K_ANON = int(os.environ.get("INSIGHT_K_ANON", "10"))
+
+
+def has_api_key() -> bool:
+    return bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"))
