@@ -57,6 +57,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(services, "DATA", data)
     monkeypatch.setattr(services, "RAW", tmp_path / "no_raw")
     monkeypatch.setenv("C360_DECISIONS_DIR", str(tmp_path / "decisions"))
+    monkeypatch.setenv("C360_DATA_DIR", str(data))  # Layer 4 (decisioning) reads the same fixture data
     services.agents_with_open_cases.cache_clear()
     services.teams.cache_clear()
     yield TestClient(main.app)
@@ -123,7 +124,12 @@ def test_worklist_scoped(client):
     assert "hardship_reason" not in rows[0]
 
 
-def test_nba_placeholder(client):
+def test_nba_falls_back_to_placeholder_when_case_not_in_gold(client):
+    """Layer 4 (decisioning.nba) is wired in; the fixture has no gold case_360, so the clearly marked glue
+    placeholder is served (real recommendations are tested in tests/test_decisioning_*.py)."""
+    from api import nba_provider
+
+    assert nba_provider.decisioning_available()
     body = client.get("/nba/CS-1").json()
     nba = NBAResponse.model_validate(body)
     assert nba.is_placeholder and nba.explanation and nba.case_id == "CS-1"
