@@ -305,6 +305,7 @@ def test_degenerate_detection():
     assert not degenerate(["g", "v", "w_pct"], [["a", 1, 0], ["b", 2, 0]])  # one informative metric column is enough
 
 
+@pytest.mark.skipif(not (config.RAW_DATA / "collections_cases.csv").exists(), reason="release data not present")
 def test_effect_rules_only_for_effect_questions():
     from insight import nl2sql, roles
 

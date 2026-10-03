@@ -14,8 +14,8 @@ import pytest
 
 from insight import config
 
-pytestmark = pytest.mark.skipif(not (config.RAW_DATA / "collections_cases.csv").exists(),
-                                reason="release data not present")
+if not (config.RAW_DATA / "collections_cases.csv").exists():  # CI has no dataset; module-level code below needs it
+    pytest.skip("dataset not downloaded (maple_data/ absent)", allow_module_level=True)
 
 from governance.views import load_roles  # noqa: E402
 
