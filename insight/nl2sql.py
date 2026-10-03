@@ -95,10 +95,12 @@ RULES = f"""Business rules and data conventions (apply them; they encode known d
    (test_cell champion / challenger_A / challenger_B / no_contact_holdout). Agent-assignment pilots use
    case_assignment_history.assignment_method = 'randomised_pilot'. Rule-based assignment is confounded.
 10. Cure: cure_flag + days_to_cure on collections_cases; "cured within N days of opening" = cure_flag AND
-    days_to_cure <= N, cohort by case_open_date, excluding insolvency_hold_flag and deceased_hold_flag cases
-    (certified default filters). hardship_flag is agent-coded and under-records true hardship (~60% recall).
-11. Certified metrics: when the question matches one, use its formula, default filters and time basis exactly
-    (see the catalog) and set metric_id. Otherwise metric_id = null and write the SQL from the schema.
+    days_to_cure <= N, cohort by case_open_date. hardship_flag is agent-coded and under-records true hardship (~60% recall).
+11. Certified metrics: when the question matches one, use its formula and time basis and set metric_id; otherwise
+    metric_id = null and write the SQL from the schema. Default filters: apply the ones that DEFINE the population
+    or denominator (resolved promises only, active accounts only, open cases only, outbound calls only, no system
+    events); do NOT apply status-exclusion filters (exclude charged_off / insolvency_hold / deceased_hold) unless
+    the question asks for them -- the reporting convention keeps those cases in the population.
 12. Output shape: one row per group, group key columns first, then the metric, then the denominator/count column
     (e.g. cases, promises, accounts, attempts); ORDER BY the group keys. Percentages = 100.0 * share, rounded to 2
     decimals, column names ending _pct; money rounded to 2 decimals (CAD); averages/ratios rounded to 2 decimals.
@@ -284,11 +286,30 @@ def answer_sql(question: str, role: str = "analyst") -> SqlResult:
                 certified = True
         except (CompileError, ValueError, Exception) as e:  # template could not express the question
             note = f"certified template not used: {str(e)[:160]}"
+    if certified:
+        alt = exclusion_alternative(intent)
+        if alt:
+            note = (note + "; " if note else "") + alt
     intent.certified = certified
     timings["total"] = int((time.time() - t0) * 1000)
     return SqlResult(sql=executed, columns=cols, rows=rows, intent=intent, certified=certified,
                      assumptions=list(plan.assumptions), followups=list(plan.followups), tables=tables,
                      attempts=attempts, alt_sql=alt_sql, note=note, timings_ms=timings)
+
+
+def exclusion_alternative(intent: Intent) -> str | None:
+    """The certified metric with its status-exclusion default filters applied, as a caveat line."""
+    from insight.formatting import rows_to_csv
+    from insight.metrics import has_exclusions
+
+    if not has_exclusions(intent):
+        return None
+    try:
+        cols, rows, _, _ = run_sql(compile_intent(intent, with_exclusions=True))
+    except Exception:
+        return None
+    return ("With the metric's status-exclusion default filters applied (" + ", ".join(SPECS[intent.metric].exclusions)
+            + "):\n" + rows_to_csv(cols, rows[:8]))
 
 
 def recompile(intent: Intent) -> SqlResult:

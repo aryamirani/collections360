@@ -61,7 +61,7 @@ LLM_LOG = DATA / "logs" / "insight_llm.jsonl"
 # Result shaping
 MAX_RESULT_ROWS = int(os.environ.get("INSIGHT_MAX_RESULT_ROWS", "200"))
 DEFAULT_LIMIT = 1000
-K_ANON = int(os.environ.get("INSIGHT_K_ANON", "10"))
+K_ANON = int(os.environ.get("INSIGHT_K_ANON", "5"))  # small-group suppression for non-agent roles
 
 
 def has_api_key() -> bool:

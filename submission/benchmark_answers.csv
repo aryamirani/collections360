@@ -48,11 +48,9 @@ ORDER BY 1
 LIMIT 1000
 SQL",false
 BQ-008,"cure_rate_pct,cases
-29.46,26120","SELECT round(100.0 * avg(CASE WHEN c.cure_flag AND c.days_to_cure <= 30 THEN 1 ELSE 0 END), 2) AS cure_rate_pct, count(*) AS cases
+28.51,26987","SELECT round(100.0 * avg(CASE WHEN c.cure_flag AND c.days_to_cure <= 30 THEN 1 ELSE 0 END), 2) AS cure_rate_pct, count(*) AS cases
 FROM collections_cases c
-WHERE NOT coalesce(c.insolvency_hold_flag, false)
-  AND NOT coalesce(c.deceased_hold_flag, false)
-  AND c.case_open_date >= DATE '2026-07-01'
+WHERE c.case_open_date >= DATE '2026-07-01'
   AND c.case_open_date <= DATE '2026-07-31'
 LIMIT 1000
 SQL",false

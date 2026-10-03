@@ -44,7 +44,7 @@ new = recompile(card_with_edited_intent)   # chip edit -> certified template, no
 
 ```bash
 uv run python -m insight.catalog --build-cache          # once: typed Parquet cache of raw CSVs (~2 min, data/cache/insight)
-uv run pytest -q tests/test_insight_*.py                # 105 tests, no API key needed
+uv run pytest -q tests/test_insight_*.py                # 106 tests, no API key needed
 uv run python eval/run_benchmark.py --questions maple_data/maple_collections_release/data/benchmark_questions.csv \
     --out submission/benchmark_answers.csv               # + <out>.cards.jsonl with full answer cards
 uv run python eval/score_dev.py --answers submission/benchmark_answers.csv
@@ -102,7 +102,15 @@ offline route accuracy 30/30 routes correct; 23/30 answered (the 7 others need L
 * "Can we sue a customer who missed two payments?" is refused as **legal advice** (design: refuse advice requests). If the organisers treat it as a policy question this costs one test point; change `_LEGAL` in `scope_guard.py`.
 * Protected-attribute and FSA/postal **analytics** (e.g. "delinquency rate by FSA") are refused, not only decisions. Agent-side questions (agents certified for vulnerable customers) and policy questions about vulnerable customers are answered.
 * Bucket questions use the recorded `current_bucket` (system of record, matches the reference); the 4% mismatch is shown as a caveat and `current_bucket_derived` exists.
-* Periods are capped at the snapshot (Sept 2026 = 1-28 Sept). cure_rate applies the certified default filters (excludes insolvency/deceased holds: changes July 2026 cohort from 28.51% to 29.46%). collected_amount = `amount_paid_against` by `paid_date`.
+* Periods are capped at the snapshot (Sept 2026 = 1-28 Sept). collected_amount = `amount_paid_against` by `paid_date`.
+* Default filters (one generic rule, matching the dev gold convention): population/denominator filters are applied
+  (resolved promises, active accounts, open cases, outbound calls, no system events); status exclusions
+  (charged_off / insolvency_hold / deceased_hold, `MetricSpec.exclusions`) are not, unless asked
+  (`params.apply_exclusions`). The figure with exclusions is added as a caveat (cure, July 2026 cohort: 28.51%
+  reported, 29.46% with holds excluded).
+* Small-group suppression: for every role except `agent`, grouped results blank the metric cells of groups with a
+  count column < k (k=5, `INSIGHT_K_ANON`; the gold includes a group of 8) and add a caveat.
+* Coordinator confirmed: keep the BQ-020 legal-advice refusal and the FSA/postal refusals.
 * Policy vs FAQ conflicts: policy wins (FAQ-COLL-001 Q1 says 6 months; POL-COLL-004 §4.2 says 3 months at 50%).
 
 ## 7. How to extend
@@ -117,5 +125,5 @@ offline route accuracy 30/30 routes correct; 23/30 answered (the 7 others need L
 1. Run the dev benchmark with the key; compare template vs LLM SQL on disagreement (`card.caveats` notes when the template replaced the LLM SQL); tune `RULES` only with generic wording; re-score held-out separately.
 2. Evaluate the LLM call-facts extractor on a sample of `labels/call_transcripts_labels_public_500.csv` (rules alone: 400/500 exact summaries).
 3. Write ~30 unseen questions (PLAN §6 L2.8) and check latency (target p95 ≤ 8 s; the SQL route makes 2 LLM calls: router + planner).
-4. Role-specific views (`governance/roles.yaml`) are not enforced in the validator yet: every role uses the same allow-list minus blocked columns; small-group suppression is not applied (reference answers include groups of 8).
+4. Role-specific views (`governance/roles.yaml`) are not enforced in the validator yet: every role uses the same allow-list minus blocked columns.
 5. Incident route answers from incident docs + ops_events; with a key it also runs a daily series SQL.

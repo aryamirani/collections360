@@ -167,7 +167,10 @@ def offline_answer_sql(question: str):
         cols, rows, tables, executed = run_sql(sql)
     except (CompileError, ValueError):
         return None
+    from insight.nl2sql import exclusion_alternative
+
     intent.certified = intent.metric != "open_case_count"
+    alt = exclusion_alternative(intent) if intent.certified else None
     return SqlResult(sql=executed, columns=cols, rows=rows, intent=intent, certified=intent.certified,
                      assumptions=["Answered by the rule-based intent parser (LLM not available)."], tables=tables,
-                     note="offline intent parser")
+                     note="offline intent parser" + (f"; {alt}" if alt else ""))

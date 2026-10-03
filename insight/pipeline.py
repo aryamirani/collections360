@@ -102,6 +102,7 @@ def _metric(question: str, role: str, card: AnswerCard) -> AnswerCard:
             caveats.append(text)
     card.caveats = caveats
     card.timings_ms.update(res.timings_ms)
+    _suppress_small_groups(card, role)
     _dq_compare(card)
     return card
 
@@ -133,6 +134,32 @@ def _verdict(question: str, csv_text: str) -> str | None:
         if not any(abs(float(n) - r) <= 0.051 for r in nums_res):
             return None  # number not in the result: do not show an unchecked claim
     return v.line.strip() if v.line.strip()[:3].lower() in ("yes", "no ", "no,", "no.", "no:") else None
+
+
+_COUNT_COL = re.compile(r"^(n|count|cnt|num_\w+|\w*_count|cases|open_cases|promises|accounts|attempts|calls|contacts|"
+                        r"customers|rpcs|payments|disputes|complaints|offers|agents|records|rows)$", re.I)
+
+
+def _suppress_small_groups(card: AnswerCard, role: str) -> None:
+    """k-anonymity for aggregates shown to non-agent roles: blank metric cells of groups with count < k."""
+    k = config.K_ANON
+    if role == "agent" or not card.rows or len(card.columns) < 2 or len(card.rows) < 2:
+        return
+    cidx = [i for i, c in enumerate(card.columns) if _COUNT_COL.match(c)]
+    if not cidx:
+        return
+    keys = [i for i, c in enumerate(card.columns) if not all(isinstance(r[i], (int, float)) or r[i] is None
+                                                              for r in card.rows)] or [0]
+    hit = 0
+    for r in card.rows:
+        if any(isinstance(r[i], (int, float)) and 0 <= r[i] < k for i in cidx):
+            for i in range(len(r)):
+                if i not in keys:
+                    r[i] = None
+            hit += 1
+    if hit:
+        card.answer_text = rows_to_csv(card.columns, card.rows)
+        card.caveats.append(f"{hit} group(s) with fewer than {k} records suppressed (small-group protection).")
 
 
 def _dq_compare(card: AnswerCard) -> None:

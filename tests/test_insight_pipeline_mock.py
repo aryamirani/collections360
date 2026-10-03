@@ -84,3 +84,16 @@ def test_refusal_and_case(fake_llm):
     c = answer("Summarise the most recent recorded call on case CS-2026-614370: what did the customer say and agree to?")
     assert c.answer_text == "Customer reports illness; promised $95 on 14 Oct; next step: hardship plan review."
     assert c.sql_or_sources == "transcript 5010384"
+
+
+def test_small_group_suppression():
+    from insight.models import AnswerCard
+    from insight.pipeline import _suppress_small_groups
+
+    card = AnswerCard(question="q", route="metric_sql", columns=["k", "rate_pct", "cases"],
+                      rows=[["a", 10.5, 3], ["b", 20.0, 8]])
+    _suppress_small_groups(card, "analyst")
+    assert card.rows == [["a", None, None], ["b", 20.0, 8]]  # k=5: a group of 8 (as in the gold) is kept
+    card2 = AnswerCard(question="q", route="metric_sql", columns=["k", "rate_pct", "cases"], rows=[["a", 1.0, 3], ["b", 2.0, 9]])
+    _suppress_small_groups(card2, "agent")
+    assert card2.rows[0] == ["a", 1.0, 3]

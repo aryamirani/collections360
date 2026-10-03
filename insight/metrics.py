@@ -48,6 +48,8 @@ class MetricSpec:
     dims: dict[str, tuple[str, str | None]] = field(default_factory=dict)  # name -> (expr, join alias)
     notes: str = ""
     compilable: bool = True
+    # status-exclusion default filters (holds, charged-off): not applied by default, offered as an alternative
+    exclusions: list[str] = field(default_factory=list)
 
 
 CASE_JOIN = {"c": Join("c", "collections_cases", "JOIN collections_cases c ON c.case_id = {a}.case_id")}
@@ -116,10 +118,10 @@ def _specs() -> dict[str, MetricSpec]:
         dims={k: (v[0], None) for k, v in CASE_DIMS.items()}, notes="agent-coded hardship (under-records true hardship)")
     s["cure_rate"] = MetricSpec(
         "cure_rate", "collections_cases", "c", _rate("c.cure_flag{within}"), "cure_rate_pct", "cases",
-        where=["NOT coalesce(c.insolvency_hold_flag, false)", "NOT coalesce(c.deceased_hold_flag, false)"],
+        exclusions=["NOT coalesce(c.insolvency_hold_flag, false)", "NOT coalesce(c.deceased_hold_flag, false)"],
         time_col="case_open_date", dims={k: (v[0], None) for k, v in CASE_DIMS.items()},
         joins={"a": Join("a", "agents", "LEFT JOIN agents a ON a.agent_id = c.assigned_agent_id")},
-        notes="cohort of cases opened in the period; insolvency and deceased holds excluded; "
+        notes="cohort of cases opened in the period; holds kept in the population (status exclusions only on request); "
               "param cure_within_days restricts to days_to_cure <= N")
     s["average_dpd"] = MetricSpec(
         "average_dpd", "collections_cases", "c", "round(avg(c.current_dpd), 2)", "avg_dpd", "open_cases",
@@ -288,8 +290,15 @@ def compile_roll_rate(intent: Intent) -> str:
     )
 
 
-def compile_intent(intent: Intent) -> str:
-    """Compile a certified-metric intent to SQL, or raise CompileError."""
+def has_exclusions(intent: Intent) -> bool:
+    return bool(intent.metric in SPECS and SPECS[intent.metric].exclusions)
+
+
+def compile_intent(intent: Intent, with_exclusions: bool | None = None) -> str:
+    """Compile a certified-metric intent to SQL, or raise CompileError.
+
+    Population/denominator default filters are always applied; status exclusions (holds, charged-off)
+    only when with_exclusions (or intent.params['apply_exclusions']) is true."""
     if not intent.metric or intent.metric not in SPECS:
         raise CompileError(f"not a certified metric: {intent.metric}")
     spec = SPECS[intent.metric]
@@ -310,6 +319,10 @@ def compile_intent(intent: Intent) -> str:
         value_sql = value_sql.replace("{within}", f" AND c.days_to_cure <= {int(n)}" if n not in (None, "") else "")
     dims = [_dim_expr(d, spec, used) for d in intent.dimensions]
     where = list(spec.where)
+    if with_exclusions is None:
+        with_exclusions = str(params.get("apply_exclusions", "")).lower() in ("1", "true", "yes")
+    if with_exclusions:
+        where += spec.exclusions
     if intent.time and (intent.time.start or intent.time.end):
         where += _time_sql(intent.time, spec, used)
     for f in intent.filters:
@@ -341,6 +354,8 @@ def metric_catalog_text() -> str:
         canon = ""
         if spec and spec.compilable and spec.value_sql:
             w = " AND ".join(spec.where) if spec.where else "(none)"
+            if spec.exclusions:
+                canon += f"\n    status exclusions (only if asked): {' AND '.join(spec.exclusions)}"
             canon = (f"\n    canonical: SELECT <dims>, {spec.value_sql.replace('{within}', '')} AS {spec.value_alias}, "
                      f"{spec.count_sql} AS {spec.count_alias} FROM {spec.base} {spec.alias} WHERE {w}"
                      f"{' AND <period on ' + spec.alias + '.' + spec.time_col + '>' if spec.time_col else ''}")
