@@ -60,16 +60,19 @@ Env: `ANTHROPIC_API_KEY` (from `.env`), `INSIGHT_SOURCE` (`raw` default | `auto`
 
 ## 4. Data source decision (important)
 
-The organisers' dev reference SQL reproduces **every** dev gold answer exactly (counts included) on the
-raw release tables through our views. On Layer 1 silver it does not: silver drops ~6% of
-contact_history rows (dedup; Sept non-system contacts 382,700 raw vs 360,498 silver) and parses the
-mm/dd/yyyy `month_end_date` rows that the reference SQL leaves out, so BQ-006/010/011/017 move outside
-tolerance. **So Layer 2 reads the raw release tables by default** (`INSIGHT_SOURCE=raw`; silver is
-opt-in). L1 owner: the silver dedup rule for contact_history may be removing legitimate repeat attempts;
-worth checking against the DQ register.
+The organisers' gold answers use **raw semantics**. The dev reference SQL reproduces every dev gold
+answer exactly (counts included) on the raw release tables through our views. Layer 1 silver is
+DQ-corrected: it quarantines ~127k re-keyed duplicate contacts (BQ-006 gives 816/547 instead of
+875/566) and parses the mm/dd/yyyy `month_end_date` rows the reference SQL silently drops (BQ-017).
 
-`month_end` follows the reference treatment (ISO, dd/mm/yyyy, yyyymmdd; ~418k mm/dd/yyyy rows stay
-NULL); `month_end_any` parses all four formats.
+* **Scored path = raw parity (default `INSIGHT_SOURCE=raw`, alias `raw_parity`)**: views over the release
+  tables (typed Parquet cache). `month_end` follows the reference parse (ISO, dd/mm/yyyy, yyyymmdd);
+  `month_end_any` parses all four formats. Recorded `current_bucket` is used for bucket groupings.
+* **DQ-corrected comparison**: for every SQL answer the same query is re-run on silver
+  (`insight.catalog.get_dq_catalog()`, 1 GB). If it differs, the card gets `dq_alternative`
+  ({source, columns, rows, note}) and a caveat with the silver result; the scored `answer_text` is
+  untouched. `INSIGHT_DQ_COMPARE=0` turns it off. `INSIGHT_SOURCE=silver` (alias `dq`) makes silver primary.
+* No question ids are special-cased anywhere.
 
 ## 5. Dev benchmark score
 

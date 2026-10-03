@@ -62,6 +62,8 @@ class AnswerCard(BaseModel):
     freshness: dict[str, Any] = Field(default_factory=dict)
     followups: list[str] = Field(default_factory=list)
     caveats: list[str] = Field(default_factory=list)
+    dq_alternative: dict[str, Any] | None = Field(
+        default=None, description="same SQL on DQ-corrected silver when it differs: {source, columns, rows, note}")
     refused: bool = False
     refusal_reason: str | None = None
     refusal_category: str | None = None

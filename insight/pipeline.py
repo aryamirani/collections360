@@ -98,7 +98,32 @@ def _metric(question: str, role: str, card: AnswerCard) -> AnswerCard:
             caveats.append(text)
     card.caveats = caveats
     card.timings_ms.update(res.timings_ms)
+    _dq_compare(card)
     return card
+
+
+def _dq_compare(card: AnswerCard) -> None:
+    """Run the executed SQL on DQ-corrected silver; if the answer differs, record it as a caveat."""
+    if not (config.DQ_COMPARE and card.sql):
+        return
+    try:
+        from insight.catalog import get_dq_catalog
+
+        dq = get_dq_catalog()
+        if dq is None:
+            return
+        cols, rows, _ = dq.query(card.sql, timeout_s=30, max_rows=config.MAX_RESULT_ROWS)
+        alt = rows_to_csv(cols, rows)
+        if alt.strip() == (card.answer_text or "").strip():
+            return
+        card.dq_alternative = {"source": "silver (DQ-corrected)", "columns": cols,
+                               "rows": [[jsonable(v) for v in r] for r in rows],
+                               "note": "quarantined duplicate contacts removed; all month-end date formats parsed"}
+        preview = "\n".join(alt.splitlines()[:8])
+        card.caveats.append("On the DQ-corrected silver data (duplicate contacts quarantined, every month_end_date format "
+                            "parsed) the same query gives:\n" + preview)
+    except Exception as e:  # the comparison is informational only
+        card.caveats.append(f"DQ-corrected comparison unavailable: {str(e)[:100]}")
 
 
 def _policy(question: str, card: AnswerCard, extra: str | None = None, incident: bool = False) -> AnswerCard:

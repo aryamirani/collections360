@@ -44,6 +44,10 @@ QUERY_TIMEOUT_S = float(os.environ.get("INSIGHT_QUERY_TIMEOUT_S", "90"))
 # tables, while silver deduplicates contact_history (~6% fewer contacts) and changes
 # account_monthly_snapshot, which moves benchmark numbers (see docs/handoff/layer2_insight.md).
 SOURCE_MODE = os.environ.get("INSIGHT_SOURCE", "raw").lower()
+SOURCE_MODE = {"raw_parity": "raw", "dq": "silver", "dq_corrected": "silver"}.get(SOURCE_MODE, SOURCE_MODE)
+# Re-run metric SQL on the DQ-corrected silver tables and report a differing result as a caveat
+# (never in the scored answer). Off automatically when silver is missing or already the source.
+DQ_COMPARE = os.environ.get("INSIGHT_DQ_COMPARE", "1") not in ("0", "false", "no")
 
 # LLM settings. Model ids come from HANDOFF.md.
 MODEL_MAIN = os.environ.get("INSIGHT_MODEL_MAIN", "claude-sonnet-5-5")

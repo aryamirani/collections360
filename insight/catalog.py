@@ -238,11 +238,11 @@ def _enriched_select(table: str, cols: list[str]) -> str:
 class Catalog:
     """Holds one DuckDB database with src.* and analytics.* views. Thread-safe via cursors."""
 
-    def __init__(self, mode: str | None = None):
+    def __init__(self, mode: str | None = None, memory_limit: str | None = None):
         self.mode = (mode or config.SOURCE_MODE).lower()
         config.TMP.mkdir(parents=True, exist_ok=True)
         self.con = duckdb.connect(":memory:")
-        self.con.execute(f"SET memory_limit='{config.DUCKDB_MEMORY}'")
+        self.con.execute(f"SET memory_limit='{memory_limit or config.DUCKDB_MEMORY}'")
         self.con.execute(f"SET threads={config.DUCKDB_THREADS}")
         self.con.execute("SET preserve_insertion_order=false")
         self.con.execute(f"SET temp_directory={sql_str(config.TMP.as_posix())}")
@@ -321,6 +321,21 @@ def get_catalog(mode: str | None = None) -> Catalog:
         if _CATALOG is None or (mode and mode.lower() != _CATALOG.mode):
             _CATALOG = Catalog(mode)
         return _CATALOG
+
+
+_DQ_CATALOG: Catalog | None = None
+
+
+def get_dq_catalog() -> Catalog | None:
+    """Second catalog over Layer 1 silver (DQ-corrected: quarantined duplicates removed, every
+    month-end format parsed). None when silver is missing or is already the primary source."""
+    global _DQ_CATALOG
+    if config.SOURCE_MODE in ("silver", "auto") or silver_path("contact_history") is None:
+        return None
+    with _CATALOG_LOCK:
+        if _DQ_CATALOG is None:
+            _DQ_CATALOG = Catalog("silver", memory_limit="1GB")
+        return _DQ_CATALOG
 
 
 def connect(mode: str | None = None) -> duckdb.DuckDBPyConnection:
