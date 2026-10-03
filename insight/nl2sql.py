@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from insight import config
 from insight.catalog import get_catalog, identity_tables, table_names
 from insight.metrics import SPECS, CompileError, compile_intent, metric_catalog_text
+from insight.formatting import COUNT_COL
 from insight.models import Filter, Intent, TimeWindow
 from insight import roles
 from insight.schema_context import full_schema_text
@@ -162,6 +163,27 @@ SQL: SELECT primary_product, round(avg(current_dpd), 2) AS avg_dpd, count(*) AS 
 plan: metric_id=average_dpd, dimensions=['primary_product'], filters=[hardship_flag = true]"""
 
 
+# Added to the system prompt only for questions about assignment / agent / treatment effects (keeps the other
+# questions' cached prompts, and their latency, unchanged).
+EFFECT_QUESTION = re.compile(
+    r"\b(pilot|assign\w*|treatments?|certified|certification|agents? (who|with|that)|do agents)\b", re.I)
+EFFECT_RULES = """## Assignment, agent and treatment effect questions
+The question compares outcomes by an assignment, an agent attribute, a treatment, a pilot or a strategy (e.g. "do agents
+certified for X achieve a higher Y"). Then:
+- The unit is the assignment: case_assignment_history h JOIN collections_cases c ON c.case_id = h.case_id. A pilot / randomised
+  pilot = h.assignment_method = 'randomised_pilot'. Use the attributes recorded ON THE ASSIGNMENT ROW
+  (h.certified_for_vulnerable_flag, h.hardship_flag_at_assignment, h.dpd_at_assignment, h.team_id, h.agent_id), not the
+  case's later state (c.hardship_flag) and not the agents table, because they change over time: "hardship cases" =
+  h.hardship_flag_at_assignment, "certified agents" = h.certified_for_vulnerable_flag, "at the DPD it was assigned" =
+  h.dpd_at_assignment.
+- Outcome windows start at the assignment, not at case opening. "Cure within N days" = c.cure_flag AND
+  c.cure_date <= h.assigned_ts::DATE + INTERVAL N DAY. days_to_cure counts from case opening: never use it, or
+  c.case_open_date, for an assignment effect (almost no case cures within 30 days of opening, so every group shows ~0%).
+- Keep only assignments old enough for the window to have elapsed: h.assigned_ts::DATE <= DATE 'snapshot' - INTERVAL N DAY.
+- Compare groups by putting the compared attribute in GROUP BY (one row per value): never filter on it in WHERE (that
+  leaves one group), and never filter on the outcome being measured or on open cases (outcome IS NULL): cured cases are closed.
+- Return one row per compared group: the rate and the number of assignments."""
+
 SYSTEM_HEAD = """You write DuckDB SQL for Maple Bank's collections analytics assistant. Analysts ask questions in plain English;
 you return a plan (intent chips) and ONE read-only DuckDB SELECT over the tables below. The tables are views with the
 release table names. Results are shown to analysts and scored against reference answers, so follow the business
@@ -186,15 +208,17 @@ def _code_lookups_text() -> str:
 _SYSTEM_CACHE: dict[str, list[str]] = {}
 
 
-def system_prompt(access: roles.Access | None = None) -> list[str]:
+def system_prompt(access: roles.Access | None = None, question: str | None = None) -> list[str]:
     """Stable cached prefix. Roles with the same readable columns share one prefix (provider-side caching):
     the schema text omits the columns the role may not query."""
     access = access or roles.current()
-    key = roles.schema_profile(access)
+    effect = bool(question and EFFECT_QUESTION.search(question))
+    key = roles.schema_profile(access) + ("+effect" if effect else "")
     if key not in _SYSTEM_CACHE:
         _SYSTEM_CACHE[key] = [
             SYSTEM_HEAD + "\n\n" + RULES + "\n\n" + metric_catalog_text() + "\n\n" + _code_lookups_text()
             + "\n\n" + EXAMPLES + "\n\n## Schema\n" + full_schema_text(access.role)
+            + ("\n\n" + EFFECT_RULES.replace("'snapshot'", "'" + config.SNAPSHOT_ISO + "'") if effect else "")
         ]
     return _SYSTEM_CACHE[key]
 
@@ -254,8 +278,29 @@ def _plan(question: str, role: str, feedback: str | None, prev: SqlPlan | None) 
         user += (f"\n\nYour previous SQL:\n{prev.sql}\n\nProblem: {feedback}\n"
                  "Return a corrected plan and SQL.")
     return structured_call(
-        system=system_prompt(access), user=user, output_model=SqlPlan, model=config.MODEL_MAIN,
+        system=system_prompt(access, question), user=user, output_model=SqlPlan, model=config.MODEL_MAIN,
         effort=config.EFFORT_SQL, max_tokens=12000, tag="nl2sql")
+
+
+def degenerate(columns: list[str], rows: list[list]) -> bool:
+    """A comparison whose metric columns carry no information: 2+ groups and every metric column is constant
+    (e.g. every group 0%). Group-size columns are ignored."""
+    if len(rows) < 2:
+        return False
+    metric_idx = [i for i, c in enumerate(columns)
+                  if not COUNT_COL.match(c) and all(isinstance(r[i], (int, float)) and not isinstance(r[i], bool)
+                                                    for r in rows if r[i] is not None)
+                  and any(r[i] is not None for r in rows)]
+    if not metric_idx:
+        return False
+    return all(len({r[i] for r in rows if r[i] is not None}) <= 1 for i in metric_idx)
+
+
+DEGENERATE_HINT = ("the result is degenerate: every group has the same metric value (e.g. all 0%), which is suspicious. "
+                   "Re-check the population and the outcome window. For effects of an assignment, agent attribute, "
+                   "treatment or strategy, measure outcome windows from the assignment date (case_assignment_history."
+                   "assigned_ts, cure_date <= assigned_ts::DATE + INTERVAL N DAY), use the attributes recorded on the "
+                   "assignment row, and keep only assignments old enough for the window to elapse. Return a corrected plan.")
 
 
 def _error_hint(err: str) -> str:
@@ -309,6 +354,21 @@ def answer_sql(question: str, role: str = "analyst") -> SqlResult:
             raise last_exc  # the role's policy forbids what was asked: surface as a refusal
         raise RuntimeError(f"could not produce a valid query: {last_err}")
 
+    degenerate_note = None
+    if rows and degenerate(cols, rows):  # sanity check: one re-plan with a hint, keep the better plan
+        try:
+            tp = time.time()
+            plan2 = _plan(question, role, DEGENERATE_HINT, plan)
+            timings["llm_degenerate"] = int((time.time() - tp) * 1000)
+            c2, r2, t2, e2 = run_sql(plan2.sql)
+            if r2 and not degenerate(c2, r2):
+                plan, cols, rows, tables, executed = plan2, c2, r2, t2, e2
+                degenerate_note = "the first plan gave identical values in every group; re-planned with a hint"
+        except Exception:  # keep the first plan
+            pass
+        if degenerate_note is None:
+            degenerate_note = "every group has the same value: check the definition before relying on this comparison"
+
     intent = plan_to_intent(plan)
     certified = False
     alt_sql = None
@@ -327,6 +387,8 @@ def answer_sql(question: str, role: str = "analyst") -> SqlResult:
         alt = exclusion_alternative(intent)
         if alt:
             note = (note + "; " if note else "") + alt
+    if degenerate_note and not certified:
+        note = (note + "; " if note else "") + degenerate_note
     intent.certified = certified
     timings["total"] = int((time.time() - t0) * 1000)
     return SqlResult(sql=executed, columns=cols, rows=rows, intent=intent, certified=certified,

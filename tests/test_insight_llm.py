@@ -110,9 +110,10 @@ def test_robust_json_extraction(env, content):
 
 @pytest.mark.parametrize("content", ["no json at all", '{"answer": 5, "tags": "x"}', '{"answer": "unterminated'])
 def test_unparsable_reply_raises_llm_error(env, content):
-    env["replies"].append(_reply(content))
+    env["replies"] += [_reply(content), _reply(content)]  # the reply and its one repair attempt are both unparsable
     with pytest.raises(llm.LLMError, match="unparsable"):
         llm.structured_call("s", "q", Plan)
+    assert len(env["requests"]) == 2
 
 
 def test_http_errors_retry_then_raise(env):
@@ -153,12 +154,12 @@ def test_disk_cache_makes_reruns_free(env, tmp_path):
 
 
 def test_cached_reply_is_reparsed_so_parser_fixes_are_free(env):
-    env["replies"].append(_reply("garbage"))
+    env["replies"] += [_reply("garbage"), _reply("still garbage")]  # the reply and its repair
     with pytest.raises(llm.LLMError):
         llm.structured_call("s", "q", Plan)
-    with pytest.raises(llm.LLMError):  # served from the cache (paid once), still unparsable
+    with pytest.raises(llm.LLMError):  # both served from the cache (paid once), still unparsable
         llm.structured_call("s", "q", Plan)
-    assert len(env["requests"]) == 1
+    assert len(env["requests"]) == 2
 
 
 # ---------------------------------------------------------------- spend ledger
@@ -290,3 +291,86 @@ def test_no_verdict_from_an_empty_result(monkeypatch):
 
     monkeypatch.setattr(config, "has_api_key", lambda: True)
     assert pipeline._verdict("Do agents certified for vulnerable customers cure more?", "certified,cure_rate_pct,cases") is None
+
+
+# ---------------------------------------------------------------- degenerate comparisons, effect rules
+def test_degenerate_detection():
+    from insight.nl2sql import degenerate
+
+    assert degenerate(["g", "cure_rate_pct", "cases"], [["a", 0, 2273], ["b", 0, 2429]])
+    assert degenerate(["g", "x_pct", "n"], [["a", 5.5, 1], ["b", 5.5, 9], ["c", 5.5, 4]])
+    assert not degenerate(["g", "cure_rate_pct", "cases"], [["a", 3.56, 1349], ["b", 2.15, 1537]])
+    assert not degenerate(["g", "cure_rate_pct", "cases"], [["a", 0, 10]])  # one group: nothing to compare
+    assert not degenerate(["g", "cases"], [["a", 3], ["b", 3]])  # only counts: not a rate comparison
+    assert not degenerate(["g", "v", "w_pct"], [["a", 1, 0], ["b", 2, 0]])  # one informative metric column is enough
+
+
+def test_effect_rules_only_for_effect_questions():
+    from insight import nl2sql, roles
+
+    acc = roles.Access("analyst")
+    plain = nl2sql.system_prompt(acc, "What is the cure rate by queue in July 2026?")
+    eff = nl2sql.system_prompt(acc, "In the randomised pilot, do agents certified for vulnerable customers cure more?")
+    assert "Assignment, agent and treatment effect" not in plain[0] and "Assignment, agent and treatment effect" in eff[0]
+    assert "h.assigned_ts::DATE + INTERVAL N DAY" in eff[0] and "2026-09-28" in eff[0]
+    assert plain[0] == nl2sql.system_prompt(acc)[0]  # the other questions keep the exact cached prompt
+
+
+@pytest.mark.skipif(not (config.RAW_DATA / "collections_cases.csv").exists(), reason="release data not present")
+def test_degenerate_result_is_replanned_once_and_the_better_plan_kept(monkeypatch):
+    from insight import nl2sql, roles
+    from insight.nl2sql import SqlPlan
+
+    bad = ("SELECT a.vulnerable_customer_certified AS certified, round(100.0 * avg(CASE WHEN c.cure_flag AND "
+           "c.days_to_cure <= 30 THEN 1 ELSE 0 END), 2) AS cure_rate_pct, count(*) AS cases FROM collections_cases c "
+           "JOIN case_assignment_history ca ON ca.case_id = c.case_id JOIN agents a ON a.agent_id = c.assigned_agent_id "
+           "WHERE c.hardship_flag AND ca.assignment_method = 'randomised_pilot' GROUP BY 1 ORDER BY 1")
+    good = ("SELECT h.certified_for_vulnerable_flag AS certified, round(100.0 * avg(CASE WHEN c.cure_flag AND c.cure_date <= "
+            "h.assigned_ts::DATE + INTERVAL 30 DAY THEN 1 ELSE 0 END), 2) AS cure_rate_pct, count(*) AS assignments "
+            "FROM case_assignment_history h JOIN collections_cases c ON c.case_id = h.case_id WHERE h.assignment_method = "
+            "'randomised_pilot' AND h.hardship_flag_at_assignment AND h.assigned_ts::DATE <= DATE '2026-08-29' GROUP BY 1 "
+            "ORDER BY 1")
+    seen = []
+
+    def fake_plan(question, role, feedback, prev):
+        seen.append(feedback)
+        sql = good if feedback and "degenerate" in feedback else bad
+        return SqlPlan(metric_id=None, dimensions=[], filters=[], time=None, params=[], sql=sql, assumptions=[], followups=[])
+
+    monkeypatch.setattr(nl2sql, "_plan", fake_plan)
+    token = roles.set_current(roles.Access("analyst"))
+    try:
+        res = nl2sql.answer_sql("In the randomised pilot, do certified agents cure more?", "analyst")
+    finally:
+        roles.reset_current(token)
+    assert seen[0] is None and "degenerate" in seen[1] and len(seen) == 2
+    assert "case_assignment_history" in res.sql and not nl2sql.degenerate(res.columns, res.rows)
+    assert "re-planned" in res.note
+    # a plan that stays degenerate is kept, flagged
+    monkeypatch.setattr(nl2sql, "_plan", lambda q, r, f, p: SqlPlan(metric_id=None, dimensions=[], filters=[], time=None,
+                                                                    params=[], sql=bad, assumptions=[], followups=[]))
+    token = roles.set_current(roles.Access("analyst"))
+    try:
+        res = nl2sql.answer_sql("q", "analyst")
+    finally:
+        roles.reset_current(token)
+    assert "same value" in res.note
+
+
+def test_malformed_json_gets_one_cheap_repair_call(env):
+    """gpt-oss sometimes emits stray tokens (`[],` or `"sql: "`): one small repair call fixes them, and it is cached."""
+    broken = '{"answer": "ok",\n  [],\n  "score": 1.5, "tags": ["a"]}'
+    env["replies"] += [_reply(broken, prompt=30000), _reply('{"answer": "ok", "score": 1.5, "tags": ["a"]}', prompt=400)]
+    out = llm.structured_call("BIG SYSTEM PROMPT " * 50, "q-repair", Plan)
+    assert out == Plan(answer="ok", score=1.5, tags=["a"]) and len(env["requests"]) == 2
+    body = json.loads(env["requests"][1].content)
+    assert body["messages"][0]["content"].startswith("You repair malformed JSON")  # not the big planner prompt
+    assert "Parse error" in body["messages"][1]["content"] and broken in body["messages"][1]["content"]
+    again = llm.structured_call("BIG SYSTEM PROMPT " * 50, "q-repair", Plan)  # both calls cached: free
+    assert again == out and len(env["requests"]) == 2
+
+
+def test_control_characters_in_strings_need_no_repair(env):
+    env["replies"].append(_reply('{"answer": "line one\nline two", "score": null, "tags": []}'))
+    out = llm.structured_call("s", "q-newline", Plan)
+    assert out.answer == "line one\nline two" and len(env["requests"]) == 1

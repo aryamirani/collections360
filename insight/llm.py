@@ -363,7 +363,7 @@ def extract_json(text: str):
         elif ch == "}":
             depth -= 1
             if depth == 0:
-                return json.loads(t[start:i + 1])
+                return json.loads(t[start:i + 1], strict=False)  # raw newlines inside strings are tolerated
     raise ValueError("unterminated JSON object in the reply")
 
 
@@ -398,6 +398,51 @@ def _schema_instruction(output_model: type[BaseModel]) -> str:
             f"JSON schema. Every field is required; use null for an unknown optional value.\n{schema}")
 
 
+REPAIR_SYSTEM = ("You repair malformed JSON. The user gives a reply that should be exactly one JSON object matching the "
+                 "schema below, plus the parse error. Return only the corrected JSON object: keep every value, remove stray "
+                 "tokens, fix quotes / commas / escaping of newlines inside strings, and make each field the schema's type.")
+
+
+def _repair_reply(content: str, err: str, output_model: type[T], model: str, tag: str) -> T:
+    """One cheap re-ask (about 1.5k tokens, not the whole planner prompt) when a reply does not parse. Cached like
+    every other call; raises LLMError when the repaired reply still does not parse."""
+    messages = [{"role": "system", "content": REPAIR_SYSTEM + _schema_instruction(output_model)},
+                {"role": "user", "content": f"Parse error: {err}\n\nReply to repair:\n{content}"}]
+    max_tokens = min(max(512, len(content) // 2), config.DEEPINFRA_MAX_TOKENS)
+    extra = model_params(model)
+    key = _cache_key(model, messages, {"format": "json_object", "max_tokens": max_tokens, "temperature": 0, **extra})
+    hit = _cache_get(key)
+    if hit is not None and isinstance(hit.get("content"), str):
+        _record(model, {}, True)
+        return parse_reply(hit["content"], output_model)
+    _check_budget(model, sum(len(m["content"]) for m in messages), max_tokens)
+    t0 = time.time()
+    data = _post({"model": model, "messages": messages, "max_tokens": max_tokens, "temperature": 0,
+                  "response_format": {"type": "json_object"}, **extra})
+    try:
+        out = data["choices"][0]["message"].get("content") or ""
+    except (KeyError, IndexError, TypeError, AttributeError) as e:
+        raise LLMError("DeepInfra repair reply has no content") from e
+    usage = data.get("usage") or {}
+    spent = _record(model, usage, False)
+    _cache_put(key, {"model": model, "content": out, "usage": usage, "repair": True})
+    USAGE["calls"] += 1
+    _log({"ts": time.time(), "tag": tag + ":repair", "model": model, "latency_s": round(time.time() - t0, 2),
+          "cached": False, "cost_usd": round(spent, 6), "input_tokens": int(usage.get("prompt_tokens") or 0),
+          "output_tokens": int(usage.get("completion_tokens") or 0)})
+    return parse_reply(out, output_model)
+
+
+def _parse_or_repair(content: str, output_model: type[T], model: str, tag: str) -> T:
+    try:
+        return parse_reply(content, output_model)
+    except LLMError as first:
+        try:
+            return _repair_reply(content, str(first), output_model, model, tag)
+        except LLMError as second:
+            raise LLMError(f"{first}; repair failed: {second}") from second
+
+
 def _deepinfra_call(system, user: str, output_model: type[T], model: str | None, max_tokens: int, tag: str,
                     history: list[dict] | None) -> T:
     model = model if (model and "/" in model) else config.llm_model()
@@ -415,7 +460,7 @@ def _deepinfra_call(system, user: str, output_model: type[T], model: str | None,
         _record(model, {}, True)
         USAGE["cache_hits"] = USAGE.get("cache_hits", 0) + 1
         _log({"ts": time.time(), "tag": tag, "model": model, "cached": True, "latency_s": round(time.time() - t0, 3)})
-        return parse_reply(hit["content"], output_model)
+        return _parse_or_repair(hit["content"], output_model, model, tag)
 
     _check_budget(model, sum(len(m["content"]) for m in messages), max_tokens)
     data = _post(body)
@@ -440,7 +485,7 @@ def _deepinfra_call(system, user: str, output_model: type[T], model: str | None,
     USAGE["cache_read_input_tokens"] = USAGE.get("cache_read_input_tokens", 0) + cr
     USAGE["calls"] += 1
     _log(entry)
-    return parse_reply(content, output_model)
+    return _parse_or_repair(content, output_model, model, tag)
 
 
 def usage_summary() -> dict:

@@ -49,7 +49,7 @@ new = recompile(card_with_edited_intent)   # chip edit -> certified template, no
 
 ```bash
 uv run python -m insight.catalog --build-cache          # once: typed Parquet cache of raw CSVs (~2 min, data/cache/insight)
-uv run pytest -q tests/test_insight_*.py                # 239 tests (108 roles, 24 LLM provider / latency controls), no key needed (real requests are blocked under pytest)
+uv run pytest -q tests/test_insight_*.py                # 245 tests (108 roles, 31 LLM provider / latency / repair / degenerate-check), no key needed (real requests are blocked under pytest)
 uv run python eval/run_benchmark.py --questions maple_data/maple_collections_release/data/benchmark_questions.csv \
     --out submission/benchmark_answers.csv               # + <out>.cards.jsonl with full answer cards
 uv run python eval/score_dev.py --answers submission/benchmark_answers.csv
@@ -111,13 +111,27 @@ BQ-007 (`a.site` instead of the template's `self_serve` label), BQ-028 (no filte
 lines in `nl2sql.RULES` (no period stated = no date filter; filter to the values the question names; `prior_broken_ptp_count`;
 group by the recorded `current_bucket`; write the day-after bound as a literal, no `TIMESTAMP + 1`).
 **Test split (14 questions, no gold) with gpt-oss: no errors, no empty tables; refusals BQ-020 (legal advice), BQ-023 (bulk PII),
-BQ-029 (protected ground)**; the other 11 answered (BQ-001 CASL policy, BQ-008, BQ-009 insolvency, BQ-013, BQ-014, BQ-015,
-BQ-021 case summary, BQ-025, BQ-027, BQ-030 incident, BQ-033). Worth a human read before submitting: BQ-014 (answer is "No": cure
-rate 0% for both certified and non-certified agents on randomised hardship cases; plausible, hardship_specialist-queue cases
-cure at 0%, but check), BQ-015 (the `mortgage` row is blank: fewer than 5 accounts, small-group suppression), BQ-006 label.
-`submission/benchmark_answers.csv` was regenerated from these runs (35 rows). Two answers (BQ-028, BQ-032) came from the
-certified-metric parser because gpt-oss returned malformed JSON for the planner (`LLMError` -> offline fallback, caveat on the card).
-Spend so far: $0.230 of the $2.50 cap (122 paid calls); 4 Oct latency work cost $0.19 of it.
+BQ-029 (protected ground)**; the other 11 answered. Two generic fixes after a coordinator review:
+* **BQ-014** (do agents certified for vulnerable customers achieve a higher 30-day cure rate on randomised-pilot hardship cases?) was
+  "No, 0% vs 0%" because the planner measured the window from `case_open_date` / `days_to_cure`; an assignment effect has to start at
+  the assignment. Now **"Yes": certified 3.56% (1,349 assignments) vs non-certified 2.15% (1,537)**, identical to the figures the
+  coordinator verified on silver. Mechanisms: (1) `nl2sql.EFFECT_RULES`, appended to the planner prompt only for assignment / agent /
+  treatment / pilot / certified questions (`EFFECT_QUESTION`; the other questions keep their cached prompt): unit = assignment row in
+  `case_assignment_history`, attributes recorded on that row (`certified_for_vulnerable_flag`, `hardship_flag_at_assignment`),
+  windows from `assigned_ts` (`cure_date <= assigned_ts::DATE + INTERVAL N DAY`), only assignments old enough for the window,
+  the compared attribute in GROUP BY (not WHERE) and no filter on the outcome; (2) a **degenerate-result check**
+  (`nl2sql.degenerate`): a 2+ group comparison whose metric columns are all identical (e.g. all 0%) is re-planned once with a hint
+  (`DEGENERATE_HINT`); the better plan is kept, and a still-degenerate result gets a caveat.
+* **BQ-015** blanked `mortgage` and `student_loc` through k-suppression; fixed by the narrower suppression rule above
+  (also: the planner's empty-result retry hint now says charged-off accounts keep an older `snapshot_date`).
+* **BQ-028 and BQ-032** had fallen back to the certified-metric parser because gpt-oss returned malformed planner JSON (stray tokens
+  such as `[],` or `"sql: "`, a list where a string belongs). `llm._parse_or_repair`: one small repair call (about 1.5k tokens: the
+  bad reply + the parse error, not the 28k planner prompt; cached) before giving up, plus `json.loads(strict=False)` for raw newlines.
+  Both now come from the LLM planner (identical numbers, certified template used).
+`submission/benchmark_answers.csv` (35 rows) was regenerated from the final configuration: only BQ-014 and BQ-015 changed.
+Still worth a human read: BQ-006 label, BQ-014's verdict line (quotes around the numbers).
+30 unseen questions with the LLM (`eval/smoke_unseen.py`): routes 30/30, median 4.5 s, p95 10.1 s, no errors.
+Spend so far: $0.352 of the $2.50 cap (about 150 paid calls); the review fixes cost $0.12 (the unseen run $0.10 of it).
 
 ## 6. Decisions worth knowing (judgement calls)
 
@@ -130,10 +144,13 @@ Spend so far: $0.230 of the $2.50 cap (122 paid calls); 4 Oct latency work cost 
   (charged_off / insolvency_hold / deceased_hold, `MetricSpec.exclusions`) are not, unless asked
   (`params.apply_exclusions`). The figure with exclusions is added as a caveat (cure, July 2026 cohort: 28.51%
   reported, 29.46% with holds excluded).
-* Small-group suppression: for every role (agents included since the role work), grouped results blank the metric
-  cells of groups with a count column < k (k=5, `INSIGHT_K_ANON`; the gold includes a group of 8) and add a caveat.
-  `model_risk` uses its roles.yaml `min_group_size` (10). Note roles.yaml says 10 for the analysts too; we keep 5 for them
-  because the organisers' gold keeps a group of 8.
+* Small-group suppression (k=5, `INSIGHT_K_ANON`; the gold includes a group of 8) blanks the metric cells of groups with a count
+  column < k **only where it protects someone**: when the grouping dimensions (SQL group keys and output key columns) include a
+  customer-level quasi-identifier or protected / proxy column per `column_tags.yaml` (province_code, FSA, age, ...), or the metric
+  is `count(DISTINCT <customer id>)` (`pipeline._sensitive_dimensions`), and always for `model_risk` (k = its roles.yaml
+  `min_group_size`, 10). Plain product / channel / bucket / queue / strategy aggregates are business counts and are NOT suppressed
+  (BQ-015 showed `mortgage` 4 and `student_loc` 2 charged-off accounts). All roles are treated alike. roles.yaml says 10 for the
+  analysts; we keep 5.
 * Coordinator confirmed: keep the BQ-020 legal-advice refusal and the FSA/postal refusals.
 * Policy vs FAQ conflicts: policy wins (FAQ-COLL-001 Q1 says 6 months; POL-COLL-004 §4.2 says 3 months at 50%).
 
@@ -198,7 +215,7 @@ to change the model (per-model request params live in `llm.MODEL_PARAMS`, extra 
 DeepInfra details: the system prompt is the first message and is identical for every question of the same kind (provider-side prefix
 caching applies; the per-model JSON-schema instruction is appended to the system message, the question goes in the user message);
 `response_format={"type": "json_object"}`, temperature 0; the reply goes through `extract_json` (fences, `<think>` blocks, prose) and
-Pydantic validation (missing optional fields become null / []); a parse or HTTP failure raises `LLMError` and every caller degrades
+Pydantic validation (missing optional fields become null / []); an unparsable reply gets one cheap repair call (`_repair_reply`); a remaining parse or HTTP failure raises `LLMError` and every caller degrades
 (router -> heuristic router, SQL planner -> offline certified-metric parser, doc answer -> extractive, case facts -> rules).
 
 Cost controls (both mandatory, `tests/test_insight_llm.py`):

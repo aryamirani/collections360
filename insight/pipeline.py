@@ -16,7 +16,7 @@ import time
 from insight import config
 from insight import roles as R
 from insight.catalog import get_catalog
-from insight.formatting import jsonable, rows_to_csv
+from insight.formatting import COUNT_COL, jsonable, rows_to_csv
 from insight.llm import LLMError
 from insight.models import AnswerCard, Source
 from insight.scope_guard import CASE_ID, REFUSAL_LABELS, GuardDecision, guard
@@ -155,13 +155,9 @@ def _verdict(question: str, csv_text: str) -> str | None:
     return v.line.strip() if v.line.strip()[:3].lower() in ("yes", "no ", "no,", "no.", "no:") else None
 
 
-_COUNT_COL = re.compile(r"^(n|count|cnt|num_\w+|\w*_count|cases|open_cases|promises|accounts|attempts|calls|contacts|"
-                        r"customers|rpcs|payments|disputes|complaints|offers|agents|records|rows)$", re.I)
-
-
 def _group_floor(role: str) -> int:
-    """Smallest group shown: k=5 for every role (the benchmark gold has a group of 8); the role's own
-    min_group_size (roles.yaml) when it may read protected attributes, so fairness cuts stay >= 10."""
+    """Smallest group shown: k=5 (the benchmark gold has a group of 8); the role's own min_group_size (roles.yaml)
+    when it may read protected attributes, so fairness cuts stay >= 10."""
     try:
         acc = R.for_role(role)
     except R.UnknownRole:
@@ -181,12 +177,60 @@ def _protected_notes(card: AnswerCard, question: str) -> None:
     R.audit(acc, question, card.route, False, {"protected_columns": prot})
 
 
+_CUSTOMER_COUNT = re.compile(r"count\s*\(\s*distinct\s+[\w.\"]*(customer|subject_ref|golden|uuid)", re.I)
+
+
+def _sensitive_dimensions(card: AnswerCard) -> list[str]:
+    """Why the groups of this result need small-group protection: grouping dimensions that are customer-level
+    quasi-identifiers or protected / proxy columns (governance/column_tags.yaml), or a count of distinct customers.
+    Plain product / channel / bucket / queue / strategy aggregates return []."""
+    from governance.tags import lookup
+
+    names: set[str] = set()
+    if card.sql:
+        import sqlglot
+        from sqlglot import exp
+
+        from insight.validator import _group_keys
+
+        try:
+            tree = sqlglot.parse_one(card.sql, read="duckdb")
+            for sel in tree.find_all(exp.Select):
+                for k in _group_keys(sel):
+                    names |= {c.name for c in k.find_all(exp.Column)}
+        except Exception:
+            pass
+        if _CUSTOMER_COUNT.search(card.sql):
+            return ["distinct customer counts"]
+    # output key columns (non-numeric ones, or any column when the SQL is unknown)
+    for i, c in enumerate(card.columns):
+        if not all(isinstance(r[i], (int, float)) or r[i] is None for r in card.rows):
+            names.add(c)
+    out = []
+    for n in sorted(names):
+        e = lookup(None, n)
+        if e.get("tag") in ("Quasi-identifier", "Protected attribute") or e.get("proxy"):
+            out.append(n)
+    return out
+
+
 def _suppress_small_groups(card: AnswerCard, role: str) -> None:
-    """k-anonymity for aggregates: blank metric cells of groups with count < k (every role)."""
+    """k-anonymity: blank the metric cells of groups with count < k, but only where it protects someone: when the
+    grouping dimensions include customer-level quasi-identifiers / protected or proxy columns or the metric counts
+    distinct customers (insight._sensitive_dimensions), and always for a role that may read protected attributes
+    (model_risk, k = its roles.yaml min_group_size). Product, channel, bucket, queue and strategy aggregates are
+    business counts and are shown as they are."""
     k = _group_floor(role)
     if not card.rows or len(card.columns) < 2 or len(card.rows) < 2:
         return
-    cidx = [i for i, c in enumerate(card.columns) if _COUNT_COL.match(c)]
+    try:
+        always = R.for_role(role).protected_aggregate
+    except R.UnknownRole:
+        always = False
+    why = _sensitive_dimensions(card)
+    if not (always or why):
+        return
+    cidx = [i for i, c in enumerate(card.columns) if COUNT_COL.match(c)]
     if not cidx:
         return
     keys = [i for i, c in enumerate(card.columns) if not all(isinstance(r[i], (int, float)) or r[i] is None
@@ -200,7 +244,8 @@ def _suppress_small_groups(card: AnswerCard, role: str) -> None:
             hit += 1
     if hit:
         card.answer_text = rows_to_csv(card.columns, card.rows)
-        card.caveats.append(f"{hit} group(s) with fewer than {k} records suppressed (small-group protection).")
+        card.caveats.append(f"{hit} group(s) with fewer than {k} records suppressed (small-group protection: "
+                            f"{', '.join(why) if why else 'protected-attribute analysis'}).")
 
 
 def _dq_compare(card: AnswerCard) -> None:

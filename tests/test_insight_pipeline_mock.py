@@ -87,13 +87,48 @@ def test_refusal_and_case(fake_llm):
 
 
 def test_small_group_suppression():
+    """k=5 where it protects someone (customer-level quasi-identifier / protected dimensions, distinct-customer counts);
+    plain business aggregates (product, queue, bucket, channel, strategy) are shown as they are."""
     from insight.models import AnswerCard
     from insight.pipeline import _suppress_small_groups
 
-    card = AnswerCard(question="q", route="metric_sql", columns=["k", "rate_pct", "cases"],
-                      rows=[["a", 10.5, 3], ["b", 20.0, 8]])
+    card = AnswerCard(question="q", route="metric_sql", columns=["province_code", "rate_pct", "cases"],
+                      rows=[["ab", 10.5, 3], ["bc", 20.0, 8]])
     _suppress_small_groups(card, "analyst")
-    assert card.rows == [["a", None, None], ["b", 20.0, 8]]  # k=5: a group of 8 (as in the gold) is kept
-    card2 = AnswerCard(question="q", route="metric_sql", columns=["k", "rate_pct", "cases"], rows=[["a", 1.0, 3], ["b", 2.0, 9]])
-    _suppress_small_groups(card2, "agent")  # every role is suppressed (agents get aggregates only)
-    assert card2.rows[0] == ["a", None, None]
+    assert card.rows == [["ab", None, None], ["bc", 20.0, 8]]  # k=5: a group of 8 (as in the gold) is kept
+    assert "province_code" in card.caveats[-1]
+    for role in ("agent", "supervisor"):  # every role is suppressed on a quasi-identifier dimension
+        c2 = AnswerCard(question="q", route="metric_sql", columns=["province_code", "rate_pct", "cases"],
+                        rows=[["ab", 1.0, 3], ["bc", 2.0, 9]])
+        _suppress_small_groups(c2, role)
+        assert c2.rows[0] == ["ab", None, None]
+    for dim in ("product_type", "queue", "current_bucket", "channel", "test_cell", "strategy_code"):
+        c3 = AnswerCard(question="q", route="metric_sql", columns=[dim, "chargeoff_cad", "accounts"],
+                        rows=[["a", 100.0, 3], ["b", 200.0, 90]])
+        _suppress_small_groups(c3, "analyst")
+        assert c3.rows[0] == ["a", 100.0, 3], dim  # business aggregate: not suppressed
+        assert not c3.caveats
+
+
+def test_suppression_follows_the_sql_group_keys_and_customer_counts():
+    from insight.models import AnswerCard
+    from insight.pipeline import _suppress_small_groups
+
+    # an alias hides the quasi-identifier in the output names; the SQL group key reveals it
+    card = AnswerCard(question="q", route="metric_sql", columns=["region", "rate_pct", "cases"],
+                      rows=[["a", 1.0, 3], ["b", 2.0, 30]],
+                      sql="SELECT c.province_code AS region, avg(x) AS rate_pct, count(*) AS cases FROM collections_cases c "
+                          "GROUP BY 1")
+    _suppress_small_groups(card, "analyst")
+    assert card.rows[0] == ["a", None, None]
+    card = AnswerCard(question="q", route="metric_sql", columns=["queue", "customers", "cases"],
+                      rows=[["a", 4, 3], ["b", 50, 30]],
+                      sql="SELECT queue, count(DISTINCT coll_customer_ref) AS customers, count(*) AS cases FROM "
+                          "collections_cases GROUP BY 1")
+    _suppress_small_groups(card, "analyst")
+    assert card.rows[0] == ["a", None, None] and "distinct customer" in card.caveats[-1]
+    plain = AnswerCard(question="q", route="metric_sql", columns=["queue", "rate_pct", "cases"],
+                       rows=[["a", 4.0, 3], ["b", 5.0, 30]], sql="SELECT queue, 1 AS rate_pct, count(*) AS cases FROM "
+                       "collections_cases GROUP BY 1")
+    _suppress_small_groups(plain, "analyst")
+    assert plain.rows[0] == ["a", 4.0, 3]

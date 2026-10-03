@@ -268,10 +268,14 @@ def test_model_risk_small_protected_groups_suppressed_at_ten():
                       rows=[["F", 72.0, 9], ["M", 70.0, 500]])
     _suppress_small_groups(card, "model_risk")
     assert card.rows == [["F", None, None], ["M", 70.0, 500]]
+    card = AnswerCard(question="q", route="metric_sql", columns=["province_code", "cure_rate_pct", "cases"],
+                      rows=[["ab", 72.0, 9], ["bc", 70.0, 500]])
+    _suppress_small_groups(card, "analyst")  # k = 5 for the benchmark role
+    assert card.rows[0] == ["ab", 72.0, 9]
     card = AnswerCard(question="q", route="metric_sql", columns=["queue", "cure_rate_pct", "cases"],
                       rows=[["a", 72.0, 9], ["b", 70.0, 500]])
-    _suppress_small_groups(card, "analyst")  # k = 5 for the benchmark role
-    assert card.rows[0] == ["a", 72.0, 9]
+    _suppress_small_groups(card, "model_risk")  # the role that reads protected attributes: always, at 10
+    assert card.rows[0] == ["a", None, None]
 
 
 def test_existing_refusals_name_the_role_rule():

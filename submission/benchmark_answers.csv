@@ -149,21 +149,28 @@ FROM promises_to_pay p
 WHERE p.paid_date BETWEEN DATE '2026-09-01' AND DATE '2026-09-30'
 LIMIT 1000
 SQL",false
-BQ-014,"No, the cure rate is ""0"" for both certified and non-certified agents.
-vulnerable_customer_certified,cure_rate_pct,cases
-false,0,2273
-true,0,2429","SELECT a.vulnerable_customer_certified AS vulnerable_customer_certified,
-       round(100.0 * avg(CASE WHEN c.cure_flag AND c.days_to_cure <= 30 THEN 1 ELSE 0 END), 2) AS cure_rate_pct,
-       count(*) AS cases
-FROM collections_cases c
-JOIN case_assignment_history ca ON c.case_id = ca.case_id
-JOIN agents a ON c.assigned_agent_id = a.agent_id
-WHERE ca.assignment_method = 'randomised_pilot'
-  AND c.hardship_flag = true
-  AND NOT coalesce(c.insolvency_hold_flag, false)
-  AND NOT coalesce(c.deceased_hold_flag, false)
-GROUP BY a.vulnerable_customer_certified
-ORDER BY a.vulnerable_customer_certified
+BQ-014,"Yes, ""3.56"" is higher than ""2.15"".
+certified_for_vulnerable_flag,cure_rate_pct,assignments
+false,2.15,1537
+true,3.56,1349","WITH eligible AS (
+    SELECT
+        h.assigned_ts::date AS assign_date,
+        h.certified_for_vulnerable_flag,
+        c.cure_flag,
+        c.cure_date
+    FROM case_assignment_history h
+    JOIN collections_cases c ON c.case_id = h.case_id
+    WHERE h.assignment_method = 'randomised_pilot'
+      AND h.hardship_flag_at_assignment = true
+      AND h.assigned_ts::date <= DATE '2026-09-28' - INTERVAL '30' DAY
+)
+SELECT
+    certified_for_vulnerable_flag,
+    round(100.0 * avg(CASE WHEN cure_flag AND cure_date <= assign_date + INTERVAL '30' DAY THEN 1 ELSE 0 END), 2) AS cure_rate_pct,
+    count(*) AS assignments
+FROM eligible
+GROUP BY certified_for_vulnerable_flag
+ORDER BY certified_for_vulnerable_flag
 LIMIT 1000
 SQL",false
 BQ-015,"product,accounts,chargeoff_cad
@@ -175,9 +182,9 @@ STM-STUDENT,35,242355.62
 TRV-INFINITE,53,337854.8
 WEM-ELITE,40,180127.61
 auto_loan,137,3718099.2
-mortgage,,
+mortgage,4,1235398.37
 personal_loan,236,3207027.83
-student_loc,,
+student_loc,2,25929.27
 unsecured_loc,102,947148.47","WITH charged AS (
     SELECT
         ca.product_code AS product,
@@ -267,7 +274,7 @@ FROM promises_to_pay p
 JOIN collections_cases c ON c.case_id = p.case_id
 WHERE p.ptp_status IN ('kept','partially_kept','broken')
   AND c.assignment_method = 'random'
-  AND c.test_cell IN ('challenger_A', 'challenger_B', 'champion')
+  AND c.test_cell IN ('champion', 'challenger_A', 'challenger_B')
 GROUP BY 1
 ORDER BY 1
 LIMIT 1000
