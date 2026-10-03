@@ -59,6 +59,11 @@ cd maple_data && unzip maple_collections_release.zip
 
 _Updated as work lands. Newest first._
 
+- **3 Oct 16:55 IST.** Work was stalled 14:30–16:50 by the Claude usage limit (four parallel agents used it up). Resumed with 3 agents (L1 silver, L1 identity, L2).
+  - Committed since: identity standardised party records + exact link rules (`6f7216b`); governance tests, `contracts/c360_customer.yaml` + contract validator (`1338065`).
+  - On disk but not committed yet: bronze Parquet (3 GB, done), dbt project in progress, L2 scope guard + validator.
+  - Glue still to do: `api/`, `app/`, Makefile, CI.
+  - Ada reachable again, but the Mac↔Ada link is slow (~120 KB/s up, ~70 KB/s down). Only use Ada for jobs whose inputs already live there (the raw data does) and whose outputs are small.
 - **3 Oct 13:50 IST: RESUMED.** The same four workstreams continue from the WIP commit. On Ada, the data is unzipped at `~/c360/maple_data/maple_collections_release` and the env check passed (job 4752). Ada is **unreachable off the campus network** (its DNS doesn't resolve), so work runs on the Mac for now: develop on samples, run full-data jobs one at a time. `ANTHROPIC_API_KEY` is not set yet, so Layer 2's LLM steps are pending.
 - **3 Oct 12:50 IST: PAUSED** (Arya went offline). All four agents were stopped mid-task. Their partial work is committed as WIP and has **not been run or tested yet**:
   - `ingest/`: bronze loader + profiler written (`bronze.py`, `profile.py`, `common.py`, `keys.py`). Not run yet. dbt silver (`dbt/`) and DQ register (`dq/`) not started.
