@@ -8,8 +8,9 @@ API_PORT  ?= 8000
 APP_PORT  ?= 8501
 
 .DEFAULT_GOAL := help
-.PHONY: help setup build bronze silver dq identity gold tags contract-check features train nba \
-        benchmark score-dev api app test test-governance test-api lint
+.PHONY: help setup bootstrap data-raw data-pull data-push data-status rebuild insight-cache build bronze profile \
+        silver dq identity gold tags contract-check features train nba benchmark score-dev api app test \
+        test-governance test-api lint
 
 help: ## List targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-16s %s\n", $$1, $$2}'
@@ -17,14 +18,51 @@ help: ## List targets
 setup: ## Install the Python 3.12 env (uv sync)
 	uv sync
 
+# ---------------------------------------------------------------- one-command bootstrap (fresh clone)
+RAW_DIR := maple_data/maple_collections_release
+bootstrap: setup data-raw ## Fresh clone -> ready: env, raw data, prebuilt data (or rebuild), Layer 2 cache
+	@$(UV) python scripts/data_bundle.py pull --partial || true
+	@if [ ! -f data/gold/c360_customer.parquet ] || [ ! -f data/identity/identity_crosswalk.parquet ] \
+	   || [ ! -f data/silver/collections_cases.parquet ]; then \
+	  echo "prebuilt data incomplete -> rebuilding from raw (~25 min)"; $(MAKE) rebuild; fi
+	$(MAKE) insight-cache
+	@echo "ready: data/{silver,gold,identity,dq} built. Try: make app"
+
+data-raw: ## Download + unzip the public raw dataset from HuggingFace (skips if present; no voice pack)
+	@if [ -d $(RAW_DIR)/data ]; then echo "raw data present: $(RAW_DIR)"; else \
+	  $(UV) hf download nuxsh/maple-collections-hackathon --repo-type dataset --local-dir maple_data \
+	    --exclude "maple_collections_voice.zip" && cd maple_data && unzip -q -o maple_collections_release.zip; fi
+
+data-pull: ## Fetch prebuilt data/ from the GitHub release (gh auth required)
+	$(UV) python scripts/data_bundle.py pull --partial
+
+data-push: ## Maintainers: pack data/ and upload it to the GitHub release
+	$(UV) python scripts/data_bundle.py pack && $(UV) python scripts/data_bundle.py push
+
+data-status: ## What the prebuilt-data release currently holds
+	$(UV) python scripts/data_bundle.py status
+
+rebuild: ## Rebuild all derived data from raw, in dependency order (~25 min on an 8 GB laptop)
+	$(UV) python -m ingest.bronze
+	$(UV) python -m ingest.profile
+	$(UV) python -m identity.run
+	$(UV) dbt build --project-dir dbt --profiles-dir dbt
+	$(UV) python -m dq.report
+
+insight-cache: ## Layer 2: typed Parquet cache of the raw tables (data/cache/insight)
+	$(UV) python -m insight.catalog --build-cache
+
 # ---------------------------------------------------------------- Layer 1 (Arya)
-build: bronze silver dq identity ## Layer 1 end to end: bronze -> silver -> DQ -> identity
+build: rebuild ## Layer 1 end to end (alias of rebuild)
 
 bronze: ## Raw -> data/bronze (Parquet + batch_id, record_hash, extract_ts)
 	$(UV) python -m ingest.bronze
 
-silver: ## dbt silver models + tests -> data/silver, data/quarantine
-	$(UV) dbt build --project-dir dbt --profiles-dir dbt
+profile: ## Column profile -> data/dq/profile.parquet
+	$(UV) python -m ingest.profile
+
+silver: ## dbt silver models + tests -> data/silver, data/quarantine (gold needs identity first)
+	$(UV) dbt build --project-dir dbt --profiles-dir dbt --select silver quarantine staging
 
 dq: ## DQ issue register -> data/dq/dq_issues.parquet + docs/data_quality_report.md
 	$(UV) python -m dq.report
