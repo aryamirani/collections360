@@ -59,6 +59,13 @@ cd maple_data && unzip maple_collections_release.zip
 
 _Updated as work lands. Newest first._
 
+- **3 Oct 13:05 IST.** Four Arya-owned workstreams are running in parallel. Each keeps its own notes in `docs/handoff/`:
+  - `layer1_silver.md`: bronze → silver (dbt, Parquet) + DQ issue register → `docs/data_quality_report.md`
+  - `layer1_identity.md`: standardise → exact links → Splink → clusters → `identity_crosswalk` + steward queue + match eval
+  - `layer2_insight.md`: `insight.answer(question, role)` (scope guard, NL→SQL, doc RAG, case look-up) + `eval/run_benchmark.py`
+  - `glue.md`: `governance/column_tags.yaml`, roles + secure views, `contracts/c360_customer.yaml`, `api/` (FastAPI + Pydantic interfaces incl. `NBAResponse` stub for Shardul), `app/` Streamlit shell, Makefile, CI
+
+  **Next**, after silver + identity land: build `gold.c360_customer`, `case_360` and `contact_events`, then repoint Layer 2 to silver/gold.
 - **3 Oct 12:50 IST.** Repo created (private: github.com/aryamirani/collections360). Dataset downloaded. Env set up (`uv`, Python 3.12). Starting the Arya-owned build: L1 silver + DQ, L1 identity, L2 insight + benchmark, and glue (governance, contract, app shell), run as parallel workstreams.
 
 ## 6. Key facts about the data (read before writing SQL)
