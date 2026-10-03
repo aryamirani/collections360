@@ -166,7 +166,6 @@ enriched as (
         overdraft_dpd IS NULL AS overdraft_dpd_missing_flag,
         list_filter([
             CASE WHEN coalesce((overdraft_dpd IS NOT NULL AND {{ c360_dpd_bucket('overdraft_dpd') }} <> overdraft_dpd_bucket), false) THEN 'overdraft_bucket_mismatch' END,
-            CASE WHEN coalesce((overdraft_dpd IS NULL), false) THEN 'overdraft_dpd_missing' END,
             CASE WHEN coalesce((src_customer_ref <> src_customer_ref_raw), false) THEN 'cif_leading_zeros_restored' END
         ], x -> x IS NOT NULL) AS dq_flags
     from typed

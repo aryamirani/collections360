@@ -109,8 +109,17 @@ def profile_table(con, table: str, meta: dict) -> list[dict]:
             if te:
                 aggs.append(f"count(*) FILTER (WHERE {q} IS NOT NULL AND {te} IS NULL)")
                 keys.append((c, "cast_fail_count"))
-        if not decl.get(c, "string").startswith(("string",)) or bt.startswith(("BIGINT", "DOUBLE", "DATE", "TIMESTAMP")):
-            aggs += [f"CAST(min({q}) AS VARCHAR)", f"CAST(max({q}) AS VARCHAR)"]
+        d = decl.get(c, "string")
+        if bt.startswith("VARCHAR") and (d == "int" or d.startswith("decimal")):
+            v = f"try_cast({q} AS DOUBLE)"  # numeric min/max, not lexical
+        elif bt.startswith("VARCHAR") and d in ("date", "timestamp"):
+            v = "coalesce(" + ", ".join(f"try_strptime({q}, '{f}')" for f in TS_FORMATS + DATE_FORMATS) + ")"
+        elif bt.startswith(("BIGINT", "DOUBLE", "DATE", "TIMESTAMP", "INTEGER")) or d not in ("string", "enum"):
+            v = q
+        else:
+            v = None
+        if v:
+            aggs += [f"CAST(min({v}) AS VARCHAR)", f"CAST(max({v}) AS VARCHAR)"]
             keys += [(c, "min_value"), (c, "max_value")]
     vals = con.execute(f"SELECT {', '.join(aggs)} FROM {src}").fetchone()
     per_col: dict[str, dict] = {c: {} for c in cols}

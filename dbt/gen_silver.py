@@ -63,18 +63,18 @@ PK = {
 }
 
 
-def bucket_rules(dpd: str, bucket: str, prefix: str = "") -> dict:
+def bucket_rules(dpd: str, bucket: str, prefix: str = "", flag_missing: bool = True) -> dict:
     """Recompute the bucket from DPD; keep the source bucket untouched; flag disagreements."""
     p = prefix
+    flags = [(f"{p}bucket_mismatch", f"{dpd} IS NOT NULL AND {{{{ c360_dpd_bucket('{dpd}') }}}} <> {bucket}")]
+    if flag_missing:
+        flags.append((f"{p}dpd_missing", f"{dpd} IS NULL"))
     return {
+        "flags": flags,
         "extra": [
             f"coalesce({{{{ c360_dpd_bucket('{dpd}') }}}}, {bucket}) AS {bucket}_recomputed",
             f"coalesce({dpd} IS NOT NULL AND {{{{ c360_dpd_bucket('{dpd}') }}}} <> {bucket}, false) AS {p}bucket_mismatch_flag",
             f"{dpd} IS NULL AS {p}dpd_missing_flag",
-        ],
-        "flags": [
-            (f"{p}bucket_mismatch", f"{dpd} IS NOT NULL AND {{{{ c360_dpd_bucket('{dpd}') }}}} <> {bucket}"),
-            (f"{p}dpd_missing", f"{dpd} IS NULL"),
         ],
     }
 
@@ -141,7 +141,7 @@ SPECS: dict[str, dict] = {
         {"flags": [("pad_account_missing", "pad_enrolled AND pad_source_account IS NULL")]},
     ),
     "deposit_accounts": merge(
-        bucket_rules("overdraft_dpd", "overdraft_dpd_bucket", prefix="overdraft_"),
+        bucket_rules("overdraft_dpd", "overdraft_dpd_bucket", prefix="overdraft_", flag_missing=False),  # null = no overdraft
         {
             "override": {
                 "src_customer_ref": "CASE WHEN regexp_full_match(src_customer_ref, '[0-9]{1,9}') "
