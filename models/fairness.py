@@ -8,7 +8,8 @@ the tags missed, or through the data).
 For the 96,000 open cases in the nightly plan, per group of each attribute: recommended pressure (mean, share >= 3
 "collection call or stronger"), call share, hardship-safeguard share, supervisor-approval share, and the same for
 the incumbent's recommendation. Gaps: largest minus smallest group mean pressure, and the disparate-impact ratio
-of the high-pressure share (smallest / largest; < 0.8 is flagged for review, the four-fifths rule). Model
+of the high-pressure share and of the contacted share (smallest / largest over groups of 100+; flagged for review when
+< 0.8, the four-fifths rule, and the difference is significant at p < 0.01). Model
 performance by group: P(cure 30d) AUC and calibration on the test split.
 
 Fairlearn is not used (not installed; the metrics are a few group-bys).
@@ -38,6 +39,7 @@ ATTRIBUTES = {
     "vulnerability_flag": "vulnerability",
 }
 DI_THRESHOLD = 0.8
+MIN_GROUP_FOR_RATIO = 100
 
 
 def _protected(gids: list[str]) -> pd.DataFrame:
@@ -65,7 +67,8 @@ def _protected(gids: list[str]) -> pd.DataFrame:
 
 def _group_table(df: pd.DataFrame, attr: str, k: int) -> list[dict]:
     rows = []
-    for val, g in df.groupby(df[attr].astype(str).replace({"None": "(missing)", "nan": "(missing)"}), dropna=False):
+    key = df[attr].astype(object).where(df[attr].notna(), "(missing)").astype(str)
+    for val, g in df.groupby(key):
         if len(g) < k:
             rows.append({"group": "(suppressed: < k)", "n": None})
             continue
@@ -73,6 +76,8 @@ def _group_table(df: pd.DataFrame, attr: str, k: int) -> list[dict]:
             "group": str(val), "n": len(g),
             "mean_pressure": round(float(g["pressure"].mean()), 3),
             "high_pressure_share": round(float((g["pressure"] >= 3).mean()), 4),
+            "high_pressure_n": int((g["pressure"] >= 3).sum()),
+            "contact_share": round(float((g["channel"] != "none").mean()), 4),
             "call_share": round(float((g["channel"] == "call").mean()), 4),
             "hardship_safeguard_share": round(float(g["hardship_safeguard"].fillna(False).astype(bool).mean()), 4),
             "supervisor_share": round(float((g["requires_approval"] == "supervisor").mean()), 4),
@@ -83,23 +88,52 @@ def _group_table(df: pd.DataFrame, attr: str, k: int) -> list[dict]:
     return rows
 
 
+def _two_prop_p(x1: int, n1: int, x2: int, n2: int) -> float:
+    """Two-sided p-value of a two-proportion z-test."""
+    from math import erf, sqrt
+
+    p = (x1 + x2) / (n1 + n2)
+    se = sqrt(p * (1 - p) * (1 / n1 + 1 / n2)) if 0 < p < 1 else 0.0
+    if se == 0:
+        return 1.0
+    z = abs(x1 / n1 - x2 / n2) / se
+    return 2 * (1 - 0.5 * (1 + erf(z / sqrt(2))))
+
+
 def _gaps(rows: list[dict]) -> dict:
-    ok = [r for r in rows if r.get("n") and r["group"] != "(missing)"]
+    """Gaps over groups with at least MIN_GROUP_FOR_RATIO cases (missing values excluded). A ratio is flagged only
+    when it is below the four-fifths threshold AND the smallest vs largest share differ significantly (p < 0.01):
+    high-pressure recommendations are ~1% of the book, so small groups give noisy ratios."""
+    ok = [r for r in rows if r.get("n") and r["n"] >= MIN_GROUP_FOR_RATIO and r["group"] != "(missing)"]
     if len(ok) < 2:
         return {}
 
-    def di(key: str) -> float | None:
-        vals = [r[key] for r in ok if r.get(key) is not None]
-        return round(min(vals) / max(vals), 3) if vals and max(vals) > 0 else None
+    def ratio(key: str) -> tuple[float | None, float | None]:
+        vals = [(r[key], r["n"]) for r in ok if r.get(key) is not None]
+        if not vals or max(v for v, _ in vals) <= 0:
+            return None, None
+        lo, hi = min(vals), max(vals)
+        pv = _two_prop_p(round(lo[0] * lo[1]), lo[1], round(hi[0] * hi[1]), hi[1])
+        return round(lo[0] / hi[0], 3), round(pv, 4)
 
     mp = [r["mean_pressure"] for r in ok]
     ip = [r["incumbent_mean_pressure"] for r in ok if r["incumbent_mean_pressure"] is not None]
-    out = {"pressure_gap": round(max(mp) - min(mp), 3),
+    by_hp = sorted(ok, key=lambda r: r["high_pressure_share"])
+    lo_g, hi_g = by_hp[0], by_hp[-1]
+    hp, hp_p = ratio("high_pressure_share")
+    ihp, ihp_p = ratio("incumbent_high_pressure_share")
+    cs, cs_p = ratio("contact_share")
+    out = {"groups_compared": len(ok), "pressure_gap": round(max(mp) - min(mp), 3),
            "incumbent_pressure_gap": round(max(ip) - min(ip), 3) if ip else None,
-           "high_pressure_di_ratio": di("high_pressure_share"),
-           "incumbent_high_pressure_di_ratio": di("incumbent_high_pressure_share"),
-           "call_share_di_ratio": di("call_share")}
-    out["flag"] = bool(out["high_pressure_di_ratio"] is not None and out["high_pressure_di_ratio"] < DI_THRESHOLD)
+           "high_pressure_di_ratio": hp, "high_pressure_p": hp_p,
+           "incumbent_high_pressure_di_ratio": ihp, "incumbent_high_pressure_p": ihp_p,
+           "contact_share_di_ratio": cs, "contact_share_p": cs_p,
+           "least_high_pressure": f"{lo_g['group']} ({lo_g['high_pressure_share']:.2%}, hardship safeguard "
+                                  f"{lo_g['hardship_safeguard_share']:.0%})",
+           "most_high_pressure": f"{hi_g['group']} ({hi_g['high_pressure_share']:.2%}, hardship safeguard "
+                                 f"{hi_g['hardship_safeguard_share']:.0%})"}
+    out["flag"] = any(r is not None and r < DI_THRESHOLD and p is not None and p < 0.01
+                      for r, p in ((hp, hp_p), (cs, cs_p)))
     return out
 
 
@@ -157,18 +191,32 @@ def write_report(res: dict) -> None:
          "their proxies from every feature list."), ""]
     if d.get("available"):
         L += [f"## Decisions on today's book ({d['cases']:,} open cases)", "",
-              ("Pressure is the action's 0-5 scale (`api.schemas.ACTION_CATALOGUE`). The disparate-impact (DI) ratio "
-              f"is the smallest group's share of high-pressure (>= 3) recommendations over the largest; below "
-              f"{DI_THRESHOLD} is flagged."), "",
+              ("Pressure is the action's 0-5 scale (`api.schemas.ACTION_CATALOGUE`). A disparate-impact (DI) ratio "
+               "is the smallest group's share over the largest, for high-pressure (>= 3) recommendations and for "
+               f"any customer contact, over groups of {MIN_GROUP_FOR_RATIO}+ cases; p (in brackets) is a "
+               "two-proportion test of those two groups. Flagged when a ratio is below "
+               f"{DI_THRESHOLD} and p < 0.01. High-pressure recommendations are about 1% of today's book (most cases "
+               "wait, are routed, or get a digital or supportive action), so those ratios rest on small counts."),
+              "",
               ("| attribute | pressure gap (ours) | pressure gap (incumbent) | high-pressure DI (ours) | "
-              "high-pressure DI (incumbent) | flag |"), "|---|---:|---:|---:|---:|---|"]
+               "high-pressure DI (incumbent) | contacted DI (ours) | flag |"), "|---|---:|---:|---:|---:|---:|---|"]
         for a in d["attributes"].values():
             g = a["gaps"]
             if not g:
                 continue
             L.append(f"| {a['label']} | {g['pressure_gap']} | {g['incumbent_pressure_gap']} | "
-                     f"{g['high_pressure_di_ratio']} | {g['incumbent_high_pressure_di_ratio']} | "
-                     f"{'review' if g['flag'] else 'ok'} |")
+                     f"{g['high_pressure_di_ratio']} ({g['high_pressure_p']}) | "
+                     f"{g['incumbent_high_pressure_di_ratio']} ({g['incumbent_high_pressure_p']}) | "
+                     f"{g['contact_share_di_ratio']} ({g['contact_share_p']}) | {'review' if g['flag'] else 'ok'} |")
+        flagged = [a for a in d["attributes"].values() if a["gaps"] and a["gaps"]["flag"]]
+        if flagged:
+            L += ["", "**Flagged for review:**", ""]
+            L += [f"- {a['label']}: least high pressure {a['gaps']['least_high_pressure']}; most "
+                  f"{a['gaps']['most_high_pressure']}." for a in flagged]
+            L += ["", ("Read the direction: where the group with the least pressure is the one with more financial "
+                       "hardship, the gap comes from the hardship safeguard (it can only lower pressure), not from "
+                       "the model ranking. Model risk reviews each flag; none of these attributes or their proxies "
+                       "is a model input.")]
         L += ["", ("Hardship-safeguard shares differ by design wherever financial hardship is more common in a group: "
               "the safeguard lowers pressure, it never raises it. Groups below:"), ""]
         for a in d["attributes"].values():
