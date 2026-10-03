@@ -148,6 +148,10 @@ def pull(partial: bool) -> int:
     for group in complete:
         _gh("release", "download", TAG, "-p", f"{group}.complete.json", "-D", str(tmp), "--clobber")
         entry = json.loads((tmp / f"{group}.complete.json").read_text())
+        stamp = DATA / f".bundle_{group}.sha256"
+        if stamp.exists() and stamp.read_text().strip() == entry["tar_sha256"]:
+            print(f"{group}: already up to date")
+            continue
         print(f"downloading {group} ({entry['tar_bytes'] / 1e6:.0f} MB, {len(entry['chunks'])} chunks) ...", flush=True)
         _gh("release", "download", TAG, "-p", f"{group}.tar.*", "-D", str(tmp), "--skip-existing", retries=5)
         tar_path = tmp / f"{group}.tar"
@@ -165,6 +169,7 @@ def pull(partial: bool) -> int:
         tar_path.unlink()
         for p in entry["chunks"]:
             (tmp / p["name"]).unlink()
+        stamp.write_text(entry["tar_sha256"])
         print(f"extracted group {group}")
     missing = [g for g in GROUPS if g not in complete]
     if missing:
