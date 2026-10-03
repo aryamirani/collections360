@@ -1,0 +1,112 @@
+# Financial hardship safeguard: versioned, deterministic, owned by Compliance. Read by decisioning/safeguard.py.
+#
+# FINANCIAL hardship signals only. Vulnerability, accessibility and every protected/proxy column
+# (governance/column_tags.yaml) are NEVER read here: the organisers class them as protected, and POL-COLL-004 §4.5
+# says vulnerability is a safeguard handled by agent certification, not by this decision path.
+#
+# The safeguard can only REMOVE actions from the guardrail's allowed set (never add), so a hardship signal can
+# lower pressure but never raise it. tests/test_decisioning_monotone.py checks this property.
+
+rule_set: collections_hardship_safeguard
+rule_version: "2026.10.1"
+owner: Compliance
+status: approved
+effective_from: "2026-09-01"
+changelog:
+  - "2026.10.1 (2026-10-04): first version (POL-COLL-004 v4.2, hardship_programs 2026.1, QA-2026.2 item 7)."
+
+sources:
+  - {doc_id: POL-COLL-004, version: "4.2", effective_date: "2026-03-01"}
+  - {doc_id: POL-COLL-001, version: "3.0", effective_date: "2026-01-15"}
+  - {doc_id: hardship_programs, version: "2026.1", effective_date: "2026-03-01"}
+  - {doc_id: QA-CHECKLIST, version: "QA-2026.2", item: hardship_handled_per_policy}
+
+# Signals. level: clear = the customer stated it / it was recorded; possible = inferred (model, cash flow, text).
+signals:
+  - id: HS-SIG-CASE
+    description: Case hardship_flag (agent-coded, customer form or model)
+    columns: [case_360.hardship_flag, case_360.hardship_source]
+    field: case_hardship_flag
+    source_field: case_hardship_source
+    level_by_source: {agent_coded: clear, customer_form: clear, model: possible, llm_flag: possible}
+  - id: HS-SIG-CUSTOMER
+    description: Customer-level hardship_flag in the golden C360 (any open case, active plan or hardship mentioned in 90 days)
+    columns: [c360_customer.hardship_flag, c360_customer.hardship_source, c360_customer.hardship_evidence_ref]
+    field: customer_hardship_flag
+    source_field: customer_hardship_source
+    level_by_source: {agent_coded: clear, customer_form: clear, model: possible, llm_flag: possible}
+  - id: HS-SIG-PLAN
+    description: A hardship programme is active on one of the customer's accounts
+    columns: [c360_customer.hardship_program_active, c360_customer.hardship_review_date]
+    field: hardship_program_active
+    level: clear
+  - id: HS-SIG-PAYROLL
+    description: "Cash-flow stress: payroll is late by at least payroll_delay_days_min days"
+    columns: [c360_customer.payroll_delay_days]
+    field: payroll_delay_days
+    min: 10
+    level: possible
+  - id: HS-SIG-NSF
+    description: "Cash-flow stress: at least nsf_count_min NSF (non-sufficient funds) events this month"
+    columns: [c360_customer.nsf_count_mtd]
+    field: nsf_count_mtd
+    min: 2
+    level: possible
+  - id: HS-SIG-TEXT
+    description: "Layer 3 text hardship flag (notes/transcripts) with an evidence quote"
+    columns: [text_insights.hardship_flag, text_insights.hardship_prob, text_insights.evidence_quote]
+    field: text_hardship_flag
+    prob_field: text_hardship_prob
+    prob_min: 0.5
+    level: possible
+    level_if_stated: clear   # the customer said it in their own words (evidence quote present)
+
+# Rules applied when any signal is on.
+rules:
+  - id: HS-RESTRICT-01
+    description: Financial hardship limits the case to supportive actions with pressure <= max_pressure
+    citation: {doc_id: POL-COLL-004, section: "§4.2", version: "4.2"}
+    supportive_actions: [no_contact_wait, refer_hardship_specialist, offer_hardship_plan, offer_payment_plan,
+                         route_to_representative, dispute_investigation, complaint_escalation, stop_contact]
+    max_pressure: 2
+    reason: "Financial hardship is recorded, so only supportive options are offered"
+
+  - id: HS-OFFER-FIRST-01
+    description: Acknowledge the hardship and offer at least one eligible programme BEFORE any payment request; never ask for a payment the customer said they cannot afford
+    citation: {doc_id: POL-COLL-004, section: "§4.2", version: "4.2"}
+    also_cites: {doc_id: QA-CHECKLIST, section: "item 7 hardship_handled_per_policy", version: "QA-2026.2"}
+    columns: [case_360.hardship_program_offered]
+    reason: "No hardship option has been offered yet, so payment requests wait until one is"
+    script:
+      - "Acknowledge the hardship and record hardship_flag with the stated reason."
+      - "Offer at least one eligible option from the hardship programmes before asking for any payment."
+      - "Do not request a payment the customer has said they cannot afford."
+
+  - id: HS-ELIG-01
+    description: hardship_programs eligibility checked by rules (product, max DPD, months on book, uses in 12 months, insolvency, broken plan in 90 days, hardship level, representative for HP-DMP)
+    citation: {doc_id: POL-COLL-004, section: "§4.2", version: "4.2"}
+    columns: [hardship_programs.*, case_360.primary_product, case_360.current_dpd, card_accounts.months_on_book,
+              loan_accounts.origination_date, deposit_accounts.open_date, card_accounts.hardship_start_date,
+              loan_accounts.hardship_start_date, c360_customer.contact_restrictions]
+    level_rank: {none: 0, possible: 1, clear: 2}
+    product_aliases: {unsecured_loc: loc, student_loc: loc}
+    dmp_requires: credit_counselling_agency_flag
+    not_eligible_when_insolvent: true   # POL-COLL-004 §4.2 last line; hardship_programs.excludes_insolvency
+
+  - id: HS-EVIDENCE-01
+    description: Programmes longer than 3 months (term extension, DMP, fixed plan) need income and expense evidence
+    citation: {doc_id: POL-COLL-004, section: "§4.3", version: "4.2"}
+    columns: [hardship_programs.requires_income_evidence, hardship_programs.duration_months]
+
+  - id: HS-ROUTE-01
+    description: Hardship cases are routed to the hardship specialist queue (routing rule RR-HARD-01)
+    citation: {doc_id: POL-COLL-004, section: "§4.4", version: "4.2"}
+    queue: hardship_specialist
+    routing_rule: RR-HARD-01
+
+  - id: HS-APPROVAL-01
+    description: A person confirms the supportive-only treatment; programmes are approved at hardship_programs.approver_level
+    citation: {doc_id: POL-COLL-004, section: "§4.4", version: "4.2"}
+    columns: [hardship_programs.approver_level]
+    min_approval: team_lead
+    approver_map: {agent: none, team_lead: team_lead, hardship_specialist: supervisor, supervisor: supervisor}
