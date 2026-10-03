@@ -1,6 +1,6 @@
 # Layer 1: identity resolution (customer ID matching across the five systems)
 
-Owner: Arya. Code: `identity/`. Outputs: `data/identity/` (gitignored). Status: **built and run on the full data** (see §5 for numbers).
+Owner: Arya. Code: `identity/`. Outputs: `data/identity/` (gitignored). Status: **built and run on the full data** (see §5 for numbers). Steward decisions are fed back (§7).
 
 ## 1. What it does
 
@@ -21,6 +21,7 @@ uv run python -m identity.run --sample 50000      # dev: ~50k CRM people (FSA sa
 uv run python -m identity.run                     # full: see §5 for runtime
 uv run python -m identity.run --skip-standardise  # reuse party_records / exact links already on disk
 # single steps: python -m identity.{standardise|exact|splink_model|cluster|evaluate} [--sample N]
+uv run python -m identity.apply_steward           # fast path (~1 min, no Splink): apply steward decisions, see §7
 ```
 
 The thresholds and guards are in `identity/config.yaml`, and DuckDB is capped at 3 GB / 3 threads (temp files go in `data/tmp/identity`). A sample run writes to `data/identity/_sample_<N>/`, a full run to `data/identity/`.
@@ -62,20 +63,24 @@ The thresholds and guards are in `identity/config.yaml`, and DuckDB is capped at
      - `known_relationship`.
    - **Clusters:** connected components (scipy). If a cluster holds two CRM records with different `national_id_hash`, its probabilistic edges are dropped, sent to the steward (`national_id_conflict`), and the components are recomputed.
    - **Golden id:** `golden_customer_id = 'GC-' + md5(anchor record_id)[:12]`, where the anchor is the oldest record (`first_seen_date`, then CRM first). The id is stable while the anchor stays in the cluster.
-5. **`evaluate.py` → `eval.json`:** see §5.
+   - **Steward decisions** (`overrides.py`) are layered on top of these automatic clusters: approvals become forced `steward_confirmed` links, rejections become must-not-link constraints, and only the components they touch can change (§7).
+5. **`evaluate.py` → `eval.json`:** see §5. The cluster metrics are always computed on the automatic pipeline (`use_steward=False`), so the gate stays comparable. It also reports steward label counts and their agreement with the held-out truth.
 
 ## 4. Outputs (`data/identity/`)
 
 | File | Grain | Columns |
 |---|---|---|
 | `party_records.parquet` | source key | `record_id` (`system:source_key`), `system`, `source_key`, `source_tables`, `name_raw`, `given_name/key/initial`, `middle_initial`, `family_name/key/initial/sdx`, `given_variants`, `given_canon`, `pref_key`, `dob`, `dob_raw`, `dob_ambiguous`, `dob_key`, `dob_year`, `phone_raw`, `phone_e164`, `phone_key`, `phone_masked`, `phone_valid`, `phone2_e164`, `email`, `email_local`, `postal_code`, `fsa`, `postal_code2`, `street_number`, `street_key`, `city`, `province`, `employer_name/norm`, `national_id_hash`, `duplicate_of_crm_id`, `first_seen_date`, `last_snapshot_date`, `n_accounts`, `is_deleted` |
-| `identity_crosswalk.parquet` | source key | **`golden_customer_id`, `system`, `source_key`**, `record_id`, `match_prob` (best auto-link edge into the cluster; exact = 1.0, singleton = 1.0), `rule` (`splink`, `coll_ref_crm`, `national_id_hash`, `pad_deposit`, `autopay_deposit`, `coll_primary_account[_orphan]`, `singleton`; null = anchor reached only by others), `is_anchor`, `linked_at` |
+| `identity_crosswalk.parquet` | source key | **`golden_customer_id`, `system`, `source_key`**, `record_id`, `match_prob` (best auto-link edge into the cluster; exact = 1.0, singleton = 1.0), `rule` (`splink`, `coll_ref_crm`, `national_id_hash`, `pad_deposit`, `autopay_deposit`, `coll_primary_account[_orphan]`, `steward_confirmed`, `singleton`; null = anchor reached only by others), `is_anchor`, `linked_at` |
 | `account_crosswalk.parquet` | account | `account_id`, `system`, `source_key`, `golden_customer_id` (card, loan and deposit accounts; joins `account_monthly_snapshot`, `transactions`, etc.) |
 | `golden_summary.parquet` | golden id | `golden_customer_id`, `n_records`, `n_systems`, `systems`, `n_crm/core/cards/lending/collections`, `crm_customer_ids` (oldest first), `primary_crm_customer_id`, `min_match_confidence`, `national_id_conflict`, `anchor_record_id`, `n_open_steward_items` |
 | `match_pairs.parquet` | scored pair (p ≥ 0.30) | `record_id_l/r`, `system_l/r`, `match_probability`, `match_weight`, `gamma_<field>` (levels: see `LEVELS` in `splink_model.py`; −1 = not comparable) |
 | `steward_queue.parquet` | pair to review | `steward_item_id`, records, systems and golden ids on both sides, `match_probability`, `rule`, `reason` (`review_band`, `given_name_conflict`, `dob_conflict`, `national_id_conflict`, `unverified_<rule>`), `level_<field>` + `level_<field>_label`, deterministic **`what_differs`** text, side-by-side name/dob/phone/postal, `status`='open', `steward_decision`, `llm_note` (empty, for the optional LLM note) |
 | `link_log.parquet` | every candidate edge | records, golden ids, `match_probability`, `rule`, `guard`, `evidence`, `decision` (`auto_link`, `steward:*`, `no_link`), `linked_at` |
 | `exact_links.parquet`, `relationships.parquet`, `possible_relatives.parquet` | edges | exact rule links (`decision` link/steward), non-merge relationships (joint holder, co-borrower), likely relatives (blocked high-probability pairs) |
+| `steward_decisions.parquet` | decided pair | **input**, written by the API / Streamlit steward page: `steward_item_id`, `decision` (same_person / different_people / unsure), `reviewer`, `note`, record and golden ids, `match_probability`, `reason`, `decided_at_utc`. Not created by the pipeline. |
+| `steward_labels.parquet` | decided pair | every decision as a label, written by every cluster run: `decision`, `label` (1 same / 0 different / null unsure), reviewer, `reason`, `match_probability` at queue time, golden ids after the run, **`outcome`** (`linked`, `separated`, `deferred`, `out_of_scope`, `conflict`), `applied_at` |
+| `golden_id_changes.parquet` | record | records whose golden id differs from the previous crosswalk (id lineage): old id, new id, `changed_at`. Empty when nothing moved. |
 | `truth_clusters.parquet` | record | evaluation labels (`truth_id`). **Never use these as a feature.** |
 | `eval.json`, `run_timings.json`, `splink_run.json`, `splink_model.json` | | metrics, timings, model |
 
@@ -132,9 +137,37 @@ Pairwise metrics. A pair is two records of the same person. Splink alone means p
 
 ## 6. Known gaps / next steps
 
-- **Steward queue:** `llm_note` is empty. If wanted, fill it with an LLM "what differs" note from `what_differs` + side-by-side values (Haiku, batch). Steward decisions (`steward_decision`) are not yet fed back as labels.
+- **Steward queue:** `llm_note` is empty. If wanted, fill it with an LLM "what differs" note from `what_differs` + side-by-side values (Haiku, batch). Steward decisions are applied and recorded as labels (§7); the queue's `steward_decision` column holds `unsure` for deferred items.
 - **Guards:** the `given_name_conflict` guard caught 44k high-probability pairs. 30,249 of them are labelled as different people and 51 as the same, and those 51 were all compound given names (`SURNAME MARY GRACE`), now parsed correctly. Pairs whose initials also differ are relationships (`possible_relative`), which is useful for third-party-disclosure checks. Only same-initial conflicts (2.4k) stay in the steward queue.
 - **national_id conflicts:** when a cluster is split, all its probabilistic edges are dropped, including correct ones (a few per 50k). A finer split (min-cut on the lowest-probability edge) would keep them.
-- **Cross-run stability:** golden ids are stable while the anchor (oldest record) stays in its cluster. There is no id-retirement / merge-history table yet, but `link_log` has every edge with a timestamp.
+- **Cross-run stability:** golden ids are stable while the anchor (oldest record) stays in its cluster. When a cluster is merged or split, `golden_id_changes.parquet` lists the records that moved (old id, new id); there is no separate retirement table, and `link_log` has every edge with a timestamp.
 - **Survivorship and `gold.c360_customer`:** not built here. Join `identity_crosswalk` to silver, then pick the most recent verified value per field, and the most restrictive value for consents and protections.
 - **Name parsing edge cases:** three-token loan/card names default to `given = first token` (`Mary Grace Andrada` → family `GRACE ANDRADA`). The surname JW and the other fields absorb this.
+
+## 7. Steward decisions feed back into identity
+
+The Streamlit steward page / `POST /steward/decisions` append decisions to `data/identity/steward_decisions.parquet` (`StewardDecision` in `api/schemas.py`). The next run applies them. Either run the whole pipeline (`identity.run`: `cluster.py` reads the file) or take the fast path, which re-clusters from the existing `match_pairs` + `exact_links` without Splink:
+
+```bash
+uv run python -m identity.apply_steward                       # updates data/identity in place (~1 min, 1.6 GB peak, full data)
+uv run python -m identity.apply_steward --out /tmp/preview    # dry run: write the outputs elsewhere, leave data/identity untouched
+uv run python -m identity.apply_steward --decisions my.parquet --sample 50000   # other decisions file, 50k sample
+```
+
+It rewrites `identity_crosswalk`, `account_crosswalk`, `golden_summary`, `steward_queue`, `link_log`, `possible_relatives`, `steward_labels` and `golden_id_changes`, and patches `eval.json` (`steward_labels`: decision counts, outcomes, by reason; `cluster_stats`). The precision/recall metrics in `eval.json` are not recomputed: they describe the automatic pipeline. Run `identity.evaluate` to refresh them.
+
+| Decision | Effect |
+|---|---|
+| `same_person` | forced edge, rule `steward_confirmed`, p = 1.0, never cut. Link-log decision `auto_link`; the original queue edge becomes `steward_resolved:same_person`. |
+| `different_people` | must-not-link. The direct edge is dropped (`no_link:steward_rejected`). If the two records are still joined through other edges, the weakest non-forced edge on the shortest path is cut (`no_link:steward_split`), repeated until they are separated. |
+| `unsure` | no effect on clusters; the pair stays in the queue with `status = 'unsure'`. |
+
+- **Resolved items leave the queue.** Both `same_person` and `different_people` pairs disappear from `steward_queue.parquet` (the API also hides anything already decided). Decisions are matched by the *record pair*, not by `steward_item_id`, so they survive queue rebuilds and a later Splink re-run.
+- **Only the touched components change.** Phase 1 is the automatic clustering, byte-identical to the published run when there are no decisions (checked on the full data: 0 records change golden id, same 1,017,474 ids and 6,103 queue items). Decisions are applied on top of it, so the golden ids of every cluster that no decision acts on are unchanged (checked on the full data with 6 synthetic decisions: 10 records moved, all inside the decided clusters).
+- **Approval that merges two national ids.** If the merged cluster holds two CRM records with different `national_id_hash`, only the weakest probabilistic edges between them are cut (they enter the queue as `national_id_conflict`), not the whole cluster. If only forced and exact links hold them, the conflict is left in place, shown as `national_id_conflict` in `golden_summary`, and counted in `steward_pairs_conflicting`.
+- **Contradictions.** If the only route between two "different" records is made of confirmed links, the approvals win and `steward_labels.outcome = 'conflict'`.
+- **Golden ids after a merge or split.** The anchor rule applies as usual (oldest record), so the merged cluster keeps the older cluster's id and the other id is retired. `golden_id_changes.parquet` lists every record that moved. Anything keyed on a retired id (e.g. a decision log entry) should be resolved through the crosswalk by `record_id`.
+- **Labels.** `steward_labels.parquet` is one row per decided pair, ready to use as training / evaluation labels (e.g. to re-fit Splink thresholds or measure the review-band precision). `eval.json` gets `steward_labels.n_decisions` and, when the records are in the truth set, `agreement_with_truth`.
+- **Sample runs** read `data/identity/_sample_<N>/steward_decisions.parquet` if it exists, else the full-data file; pairs whose records are outside the sample get outcome `out_of_scope`. Env `ID_STEWARD_DECISIONS=<parquet>` overrides the file for any run.
+- **Tests:** `tests/test_identity_steward.py` (18 tests). Hand-built graphs for the rules (no data needed), plus one run of the fast path on the 50k sample into a temp dir that checks stability, queue behaviour, labels and `eval.json`. It skips if the sample outputs are absent.
+- **Limits:** the cut for a rejection is greedy (weakest edge on the shortest path), not a global min-cut. Approvals are never revisited if a later Splink re-run changes the scores. A steward who approves a pair that spans two CRM people with different national ids ends up with a flagged conflict, not a merged person.

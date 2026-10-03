@@ -23,10 +23,12 @@ from __future__ import annotations
 
 import json
 import time
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from identity import overrides
 from identity.cluster import cluster_at, components, load_graph
 from identity.config import connect, out_dir, q, raw, settings
 
@@ -82,11 +84,12 @@ def _prf(tp: int, pp: int, tt: int) -> dict:
             "tp_pairs": tp, "pred_pairs": pp, "true_pairs": tt}
 
 
-def run(sample: int | None = None, verbose: bool = True) -> dict:
+def run(sample: int | None = None, verbose: bool = True, out: Path | None = None) -> dict:
+    """`out` = directory holding the crosswalk / steward outputs to evaluate (default data/identity[/_sample_N])."""
     t0 = time.time()
     build_truth()
     cfg = settings()["thresholds"]
-    out = out_dir(sample)
+    out = Path(out) if out else out_dir(sample)
     con = connect()
     n, nid = load_graph(con, sample)
     con.execute(f"CREATE TABLE truth AS SELECT * FROM read_parquet({q(out_dir() / 'truth_clusters.parquet')})")
@@ -118,7 +121,7 @@ def run(sample: int | None = None, verbose: bool = True) -> dict:
     def cluster_metrics(exclude=()):
         outd = {}
         for t in cfg["eval_grid"]:
-            lab, _ = cluster_at(con, n, nid, t, exclude)
+            lab, _ = cluster_at(con, n, nid, t, exclude, use_steward=False)  # metrics describe the automatic pipeline
             outd[str(t)] = _prf(*_pair_counts(lab[u["idx"].to_numpy()], u["truth_id"].to_numpy()))
         return outd
 
@@ -152,7 +155,7 @@ def run(sample: int | None = None, verbose: bool = True) -> dict:
     ex = con.execute(
         """SELECT e.rule, e.exact_decision, count(*) n, sum((tl.truth_id = tr.truth_id)::INT) ok
            FROM edges_all e JOIN truth tl ON tl.record_id = e.record_id_l JOIN truth tr ON tr.record_id = e.record_id_r
-           WHERE e.rule <> 'splink' GROUP BY ALL ORDER BY 1"""
+           WHERE e.rule NOT IN ('splink', 'steward_confirmed') GROUP BY ALL ORDER BY 1"""
     ).df()
     res["exact_rules"] = {f"{r.rule}|{r.exact_decision}": {"labelled": int(r.n), "precision": round(r.ok / r.n, 5)}
                           for r in ex.itertuples()}
@@ -176,6 +179,15 @@ def run(sample: int | None = None, verbose: bool = True) -> dict:
             f"SELECT reason, count(*) FROM read_parquet({q(out / 'steward_queue.parquet')}) GROUP BY 1 ORDER BY 2 DESC").fetchall()),
         "max_cluster_records": con.execute(f"SELECT max(n_records) FROM read_parquet({gs})").fetchone()[0],
     }
+    res["steward_labels"] = overrides.summary(out)
+    if res["steward_labels"]["n_decisions"]:  # how often do the steward's labels agree with the held-out truth?
+        vt = con.execute(
+            """SELECT d.decision, count(*) n,
+                      sum(((tl.truth_id = tr.truth_id)::INT = CASE d.decision WHEN 'same_person' THEN 1 ELSE 0 END)::INT) ok
+               FROM steward_dec d JOIN truth tl ON tl.record_id = d.record_id_l JOIN truth tr ON tr.record_id = d.record_id_r
+               WHERE d.decision <> 'unsure' GROUP BY 1"""
+        ).fetchall()
+        res["steward_labels"]["agreement_with_truth"] = {k: {"labelled": int(n), "agree": int(ok)} for k, n, ok in vt}
     a = res["clusters"][str(cfg["auto_link"])]
     res["gate"] = {"auto_link_precision": a["precision"], "target": 0.995, "pass": a["precision"] >= 0.995}
     res["seconds"] = round(time.time() - t0, 1)

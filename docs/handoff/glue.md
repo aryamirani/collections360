@@ -225,7 +225,7 @@ All pages call `api.services` directly, so they use the same views as the API. T
 ## 9. Known gaps / next steps
 
 - **Gold `c360_customer` is not built yet** (coordinator). After it lands, run `make contract-check` and fix any column-name drift against the contract.
-- The steward labels in `steward_decisions.parquet` are not yet fed back into identity matching (identity workstream).
+- The steward labels in `steward_decisions.parquet` are applied by `uv run python -m identity.apply_steward` (or the next `identity.run`); see `docs/handoff/layer1_identity.md` §7.
 - Analyst page: "edit intent" is a JSON box over `insight.recompile`; it could become proper chip widgets.
 - Fairness (Fairlearn), monitoring and the kill-switch belong to Layer 4 + glue after the models exist.
 - The API trusts query-string roles (demo only).
