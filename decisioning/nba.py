@@ -209,8 +209,54 @@ def register_scorer(fn: Callable[[dict, list[AllowedAction]], list[ScoredAction]
 
 
 def score_actions(ctx: dict, allowed: list[AllowedAction]) -> list[ScoredAction]:
-    """Rank the allowed (post-guardrail, post-safeguard) actions, best first. Pluggable via register_scorer."""
+    """Rank the allowed (post-guardrail, post-safeguard) actions, best first. Pluggable via register_scorer.
+
+    With the default scorer, a context that carries the case's Layer 3 feature row (`_features`, set by
+    `recommend`) is ranked by the trained models (`decisioning.scorer`); without features or models (synthetic
+    tests, CI, fresh clone) the rule baseline ranks it. The kill-switch forces the incumbent's action first."""
+    if ctx.get("_killswitch"):
+        return incumbent_scores(ctx, allowed)
+    if _SCORER is heuristic_scores and ctx.get("_features"):
+        from decisioning.scorer import model_scores
+
+        scored = model_scores(ctx, allowed)
+        if scored is not None:
+            return scored
     return _SCORER(ctx, allowed)
+
+
+# incumbent rules-engine recommendations (collections_cases.nba_recommendation_last) -> our action keys
+INCUMBENT_ACTION = {"call_evening": "call_evening", "call_daytime": "call_daytime", "call": "call_daytime",
+                    "sms_payment_link": "sms_payment_link", "sms_reminder": "sms_reminder",
+                    "email_payment_link": "email_payment_link", "email_reminder": "email_payment_link",
+                    "push_reminder": "push_reminder", "push": "push_reminder", "letter": "send_letter",
+                    "send_letter": "send_letter", "final_demand_letter": "final_demand_letter",
+                    "offer_payment_plan": "offer_payment_plan", "payment_plan": "offer_payment_plan",
+                    "offer_settlement": "offer_settlement", "settlement": "offer_settlement",
+                    "escalate_senior_agent": "escalate_senior_agent", "senior_agent_escalation":
+                    "escalate_senior_agent", "legal_referral": "legal_referral", "legal_handoff": "legal_referral",
+                    "refer_hardship_specialist": "refer_hardship_specialist", "hardship_review":
+                    "offer_hardship_plan", "no_contact_wait": "no_contact_wait", "wait": "no_contact_wait",
+                    "outbound_call": "call_daytime", "agent_call": "call_daytime"}
+
+
+def incumbent_scores(ctx: dict, allowed: list[AllowedAction]) -> list[ScoredAction]:
+    """Kill-switch scorer: the incumbent engine's action when policy still allows it, else the rule baseline.
+    The guardrail, the safeguard and the monotone cap still apply around it."""
+    base = heuristic_scores(ctx, allowed)
+    inc = INCUMBENT_ACTION.get(str(ctx.get("incumbent_action") or ctx.get("nba_recommendation_last") or ""))
+    if not inc:
+        return base
+    allowed_keys = {a.action: a for a in allowed}
+    if inc in allowed_keys and inc not in [s.action for s in base]:
+        a = allowed_keys[inc]
+        base.append(ScoredAction(a.action, a.channel, a.window, a.pressure, 0.0, action_cost(a.action),
+                                 method="incumbent", rationale="incumbent rules engine (kill-switch)"))
+    for s in base:
+        if s.action == inc:
+            s.score, s.method, s.rationale = 1000.0, "incumbent", "incumbent rules engine (kill-switch on)"
+    base.sort(key=lambda x: (-x.score, x.pressure, x.cost_cad, x.action))
+    return base
 
 
 # ------------------------------------------------------------------------------------------- decision
@@ -371,7 +417,32 @@ def explain(d: Decision) -> str:
     return " ".join(lines)
 
 
+def _model_reasons(d: Decision) -> list[ReasonCode]:
+    """Model value comparison + top-3 TreeSHAP reasons for the chosen action (empty on the rule path)."""
+    if d.routed_by or not d.ctx.get("_features") or d.ctx.get("_killswitch"):
+        return []
+    from decisioning import scorer
+
+    if not scorer.models_available():
+        return []
+    out = []
+    v = scorer.value_reason(d.chosen, d.scored)
+    if v is not None:
+        out.append(v)
+    return out + scorer.shap_reasons_for(d.ctx, d.chosen.action, d.chosen.window, k=3)
+
+
 def _reasons(d: Decision) -> list[ReasonCode]:
+    model = _model_reasons(d)
+    if model:  # policy reason first (route / hardship / stage), then the model's value and its top-3 drivers
+        policy = _rule_reasons(d)
+        keep = [r for r in policy if r.code in ("R_HARDSHIP", "R_PTP_OPEN", "R_PTP_DUE_SOON")
+                or r.code.startswith("R_ROUTE")][:1] or policy[:1]
+        return (keep + model)[:5]
+    return _rule_reasons(d)
+
+
+def _rule_reasons(d: Decision) -> list[ReasonCode]:
     out: list[ReasonCode] = []
     if d.routed_by:
         t = next(t for t in d.guardrail.trace if t.rule_id == d.routed_by)
@@ -445,19 +516,46 @@ def _alternatives(d: Decision, limit: int = 6) -> list[AlternativeAction]:
             why = "Waiting would let the arrears grow while a lighter contact is allowed."
         else:
             continue
-        allowed_alts.append(AlternativeAction(action=a, channel=spec.channel, expected_value_cad=None, why_not=why))
+        ev = scored[a].expected_value_cad if a in scored else None
+        if ev is not None and a in scored and scored[a].p_success is not None and not d.routed_by \
+                and d.chosen.method.startswith("model_ev"):
+            why += f" Model: {scored[a].p_success:.0%} response, ~${ev:,.0f} net of cost."
+        allowed_alts.append(AlternativeAction(action=a, channel=spec.channel, expected_value_cad=ev, why_not=why))
     keep_allowed = allowed_alts[: max(2, limit - len(blocked_alts))]
     return (keep_allowed + blocked_alts)[:limit]
 
 
 def _snapshot_id(ctx: dict) -> str:
+    """Layer 3 feature snapshot (registry hash + as_of) when the model path ran, plus a hash of the case context."""
     keep = {k: v for k, v in ctx.items() if not k.startswith("_")}
     blob = json.dumps(keep, sort_keys=True, default=str).encode()
-    return f"ctx-{hashlib.sha256(blob).hexdigest()[:12]}"
+    cid = f"ctx-{hashlib.sha256(blob).hexdigest()[:12]}"
+    fs = (ctx.get("_features") or {}).get("feature_snapshot_id")
+    return f"{fs}|{cid}" if fs else cid
+
+
+def _model_info(d: Decision) -> tuple[str | None, dict[str, float], str]:
+    """(model_version, scores, confidence_flag) for the response."""
+    if d.ctx.get("_killswitch"):
+        return "killswitch:incumbent", {}, "low"
+    if not d.ctx.get("_features"):
+        return None, {}, "high" if d.routed_by or not d.ctx.get("is_open", True) else "low"
+    from decisioning import scorer
+
+    version = scorer.model_version()
+    if version is None:
+        return None, {}, "low"
+    scores = scorer.scores_for(d.ctx, d.chosen, d.scored)
+    if d.routed_by or d.chosen.p_success is not None or d.chosen.action == "no_contact_wait":
+        conf = "high"
+    else:
+        conf = "low"  # chosen action has no response history (e.g. a letter): the model could not value it
+    return version, scores, conf
 
 
 def to_response(d: Decision, latency_ms: int | None = None) -> NBAResponse:
     c = d.chosen
+    model_version, scores, confidence = _model_info(d)
     return NBAResponse(
         case_id=str(d.ctx.get("case_id")),
         golden_customer_id=d.ctx.get("golden_customer_id"),
@@ -471,13 +569,13 @@ def to_response(d: Decision, latency_ms: int | None = None) -> NBAResponse:
         blocked_actions=d.guardrail.blocked_action_items() + [b.to_blocked_action() for b in d.safeguard.blocked],
         alternatives=_alternatives(d),
         hardship=d.safeguard.hardship_info(),
-        scores={},
+        scores=scores,
         expected_value_cad=c.expected_value_cad,
-        confidence_flag="high",
+        confidence_flag=confidence,
         requires_approval=d.requires_approval,
         approval_reason="; ".join(dict.fromkeys(d.approval_reasons)) or None,
         incumbent_action=d.ctx.get("incumbent_action") or d.ctx.get("nba_recommendation_last"),
-        model_version=None,
+        model_version=model_version,
         rule_version=f"contact {d.guardrail.rule_version}; hardship {d.safeguard.rule_version}",
         feature_snapshot_id=_snapshot_id(d.ctx),
         latency_ms=latency_ms,
@@ -486,7 +584,8 @@ def to_response(d: Decision, latency_ms: int | None = None) -> NBAResponse:
 
 
 def recommend(case_id: str, as_of: date = AS_OF_DATE) -> NBAResponse:
-    """Rule-only baseline recommendation for a case (the /nba/{case_id} plug point)."""
+    """Recommendation for a case (the /nba/{case_id} plug point): model-ranked when the Layer 3 online store and
+    the trained models exist, else the rule-only baseline; the incumbent's action when the kill-switch is on."""
     t0 = _time.perf_counter()
     ctx = load_case_context(case_id, as_of)
     if ctx is None:
@@ -503,5 +602,27 @@ def recommend(case_id: str, as_of: date = AS_OF_DATE) -> NBAResponse:
         return NBAResponse(case_id=case_id, action="no_contact_wait", channel="none", confidence_flag="low",
                            explanation=f"No recommendation: case {case_id} is not in gold case_360 as of {as_of}.",
                            model_version=None, is_placeholder=False)
+    ctx["_features"] = online_features(case_id, as_of)
+    if killswitch_on():
+        ctx["_killswitch"] = True
     d = decide(ctx, rpc_rates=rpc_by_hour(as_of))
     return to_response(d, latency_ms=int((_time.perf_counter() - t0) * 1000))
+
+
+def online_features(case_id: str, as_of: date = AS_OF_DATE) -> dict | None:
+    """The case's Layer 3 online-store row when it is for this as_of (None: not an open case / store not built)."""
+    try:
+        from features.online import get_online_features
+
+        row = get_online_features(case_id)
+    except Exception:  # noqa: BLE001  store not built: the rule baseline serves
+        return None
+    if not row or str(row.get("as_of_date"))[:10] != as_of.isoformat():
+        return None
+    return row
+
+
+def killswitch_on() -> bool:
+    from decisioning.killswitch import state
+
+    return bool(state().get("enabled"))
