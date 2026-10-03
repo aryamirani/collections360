@@ -283,6 +283,8 @@ class AskRequest(BaseModel):
     question: str = Field(min_length=2)
     role: str = "analyst"
     use_llm: bool = True
+    agent_id: str | None = None  # agent: case look-ups limited to their own queue
+    team_id: str | None = None   # team_lead: limited to their team
 
 
 def answer_card_model():

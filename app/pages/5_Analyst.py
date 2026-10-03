@@ -51,14 +51,15 @@ with st.form("ask"):
 
 
 @st.cache_data(ttl=600, show_spinner="Thinking")
-def run(question: str, role: str, use_llm: bool) -> dict:
-    return answer_card_to_dict(insight.answer(question, role=role, use_llm=use_llm))
+def run(question: str, role: str, use_llm: bool, agent_id: str | None, team_id: str | None) -> dict:
+    return answer_card_to_dict(insight.answer(question, role=role, use_llm=use_llm, agent_id=agent_id,
+                                              team_id=team_id))
 
 
 if go and q.strip():
     ss["ask_q"] = q
     try:
-        ss["card"] = run(q.strip(), role, use_llm)
+        ss["card"] = run(q.strip(), role, use_llm, ctx.get("agent_id"), ctx.get("team_id"))
     except Exception as e:
         st.error(f"Layer 2 error: {e}")
 card = ss.get("card")

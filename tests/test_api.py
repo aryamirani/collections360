@@ -168,7 +168,7 @@ def test_steward_queue_and_decision(client):
 def test_ask_uses_layer2(client, monkeypatch):
     from insight.models import AnswerCard
 
-    def fake(question, role="analyst", use_llm=True):
+    def fake(question, role="analyst", use_llm=True, agent_id=None, team_id=None):
         return AnswerCard(question=question, role=role, route="out_of_scope", refused=True,
                           refusal_reason="protected attribute", refusal_category="protected")
 

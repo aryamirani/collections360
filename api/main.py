@@ -108,7 +108,8 @@ def ask(req: AskRequest) -> dict[str, Any]:
     answer = _insight_answer()
     if answer is None:
         raise HTTPException(503, "Layer 2 (insight.answer) is not available yet")
-    return answer_card_to_dict(answer(req.question, role=req.role, use_llm=req.use_llm))
+    return answer_card_to_dict(answer(req.question, role=req.role, use_llm=req.use_llm, agent_id=req.agent_id,
+                                      team_id=req.team_id))
 
 
 # --------------------------------------------------------------------------------------------- NBA (Layer 4)
