@@ -81,15 +81,19 @@ counts within 1% (strict variant: exact); doc/case answers need the primary gold
 numbers; refusals must match. Held-out dev questions (never used for examples or prompt tuning):
 BQ-006, 010, 017, 019, 022, 028, 031, 035.
 
-**Without LLM (rules + templates), 3 Oct: 17/21 (81%); held-out 6/8; tuning 11/13.**
+**Without LLM (rules + templates), 3 Oct: 17/21 (81%); held-out 5/8; tuning 12/13; strict counts 17/21.**
+All 12 dev gold SQL statements reproduce their gold answers exactly on our views (tests).
 
 | Q | Kind | Offline | Why it fails offline |
 |---|---|---|---|
-| BQ-005 | doc | FAIL | extractive answer cites POL-COLL-001 §5.3 only (gold also cites FAQ Q2) |
+| BQ-005 | doc | FAIL | extractive answer does not start with "No" and cites only POL-COLL-001 §5.3 |
 | BQ-006 | table | FAIL | not a certified metric: needs LLM SQL |
 | BQ-010 | table | FAIL | not a certified metric: needs LLM SQL |
-| BQ-026 | doc | FAIL | extractive fallback picks the wrong programme row |
-| others | | PASS | |
+| BQ-019 | doc | FAIL | extractive answer cites qa_checklist item 7 but not POL-COLL-004 §4.2 |
+| others (17) | | PASS | 3 refusals, 2 case summaries (exact gold text), 10 certified metrics, 2 docs |
+
+Own unseen set (`eval/unseen_questions.csv`, 30 questions, `uv run python eval/smoke_unseen.py`):
+offline route accuracy 30/30 routes correct; 23/30 answered (the 7 others need LLM SQL).
 
 **With LLM: pending the key.** Expected cost per full 35-question run ~$1-2 (27k-token cached system prompt).
 
