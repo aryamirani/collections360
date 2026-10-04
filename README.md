@@ -65,8 +65,8 @@ Raw to curated to golden C360 in code: `ingest/` (bronze), `dbt/` (silver and go
   - Auto-link (p >= 0.95) **precision 99.961%, recall 99.739%**, measured against ground truth found inside the data (account snapshots and a shared national-id hash) that matching never uses.
   - **Steward queue: 6,103 pairs** (given-name conflict 2,357, national-id conflict 1,405, DOB conflict 998, review band 742, unverified primary account 601). Steward decisions are applied back to matching as overrides.
   - Every link carries a match confidence, a rule name and a timestamp.
-- **Gold data products** in `data/gold/`: `c360_customer` (1,017,474 rows, one per golden id), `case_360` (367,229 cases, all linked) and `contact_events` (2,560,811 de-duplicated contacts). Consents take the most restrictive value across linked records, contact restrictions are the union of every flag, and field-level lineage is kept. The contract **DC-COLL-360 rules Q1 to Q10 all pass with 0 failing rows** (`make contract-check`).
-- **Data quality.** A register of **58 checks** (45 with findings, 13 checked with no rows), each with the number of records affected and how it was handled, rendered to `docs/data_quality_report.md` straight from the pipeline counts. Examples: 1,255,152 snapshot dates in non-ISO formats (all parsed), 1,005,143 missing DPD values (8.0%), 461,396 bucket-versus-DPD mismatches (buckets recomputed), 156,837 deposit CIFs that lost leading zeros (re-padded), 127,526 duplicate contacts (quarantined), 9,918 shifted bureau columns (repaired).
+- **Gold data products** in `data/gold/`: `c360_customer` (1,017,474 rows, one per golden id), `case_360` (367,229 cases, all linked) and `contact_events` (2,560,811 de-duplicated contacts). Consents take the most restrictive value across linked records, contact restrictions are the union of every flag, and field-level lineage is kept. The contract **DC-COLL-360 rules Q1 to Q12 all pass with 0 failing rows** (`make contract-check`).
+- **Data quality.** A register of **101 checks** (80 with findings, 21 checked with no rows), each with the number of records affected and how it was handled, rendered to `docs/data_quality_report.md` straight from the pipeline counts. Examples: 1,255,152 snapshot dates in non-ISO formats (all parsed), 1,005,143 missing DPD values (8.0%), 461,396 bucket-versus-DPD mismatches (buckets recomputed), 156,837 deposit CIFs that lost leading zeros (re-padded), 127,526 duplicate contacts (quarantined), 9,918 shifted bureau columns (repaired).
 - **Drift monitor:** our own PSI on row counts, null rates and distributions; see `docs/drift_report.md`.
 
 ### Layer 2: Insight and NLP (Arya) — built
@@ -88,11 +88,11 @@ Raw to curated to golden C360 in code: `ingest/` (bronze), `dbt/` (silver and go
 
 One feature definition for training and serving (`features/definitions.py`), a point-in-time offline store and a SQLite online store. Notes: `docs/handoff/layer3_features.md`.
 
-- **107 features** in 7 families (delinquency, payments, cash flow, bureau, promises, contactability, text). 101 are usable in decisions and 6 hardship-derived ones are `safeguard_only`. Every feature reads only data from before its as-of date, and no protected or proxy column (CI checks `features/feature_list.yaml`).
+- **111 features** in 7 families (delinquency, payments, cash flow, bureau, promises, contactability, text). 105 are usable in decisions and 6 hardship-derived ones are `safeguard_only`. Every feature reads only data from before its as-of date, and no protected or proxy column (CI checks `features/feature_list.yaml`).
 - **Training set:** 367,229 cases (one row per case at case open), label `cure_30d`, time split train 2025-01 to 2026-04, valid 2026-05 to 06, test 2026-07 to 08.
-- **Online store:** 96,000 open cases as of 2026-09-28, about 0.1 ms per lookup. **Parity test:** 200 open cases × 107 features recomputed offline match the online store with 0 mismatches.
+- **Online store:** 96,000 open cases as of 2026-09-28, about 0.1 ms per lookup. **Parity test:** 200 open cases × 111 features recomputed offline match the online store with 0 mismatches.
 - **Text features** from 760,594 agent notes and 25,000 call transcripts: hardship with an exact evidence quote, promise amount and date, dispute, complaint, cease request, sentiment. They are rule-based (no LLM cost) and handle English and French. On the organisers' 500 public labels, hardship precision and recall are 0.99 to 1.00, against 0.73 to 0.93 precision and 0.40 to 0.93 recall for a keyword baseline. *These numbers are in-sample: the rules were written while looking at those labels.*
-- Text hardship flows into the gold C360 as safeguard evidence: 5,410 customers are flagged from notes and calls only, and a text cease request becomes a review flag, never an automatic block.
+- Text hardship flows into the gold C360 as safeguard evidence: 5,418 customers are flagged from notes and calls only, and a text cease request becomes a review flag, never an automatic block.
 
 ### Layer 4: Models and Decisioning — built
 
@@ -100,18 +100,18 @@ Next Best Action: what to do, which channel, when, and why. Notes: `docs/handoff
 
 - **Policy guardrail:** 24 versioned contact rules (`governance/policy_rules/contact_rules.yaml`, owner Compliance), each citing the current policy section. They cover stays and insolvency, deceased, representatives, disputes, consents, permitted local hours, Sundays and holidays, the 3-calls-in-7-days cap, voicemail, contact at work and French service. The do-not-call list and email marketing consent are explicitly *not* blockers. Each decision carries a full rule trace.
 - **Hardship safeguard:** 7 rules. Financial hardship limits a case to supportive actions, checks hardship-programme eligibility, routes to a specialist and requires approval. A property test over 2,695 counterfactual pairs found **0 cases where hardship raised pressure**.
-- **Models:** calibrated LightGBM P(cure within 30 days) on 101 features (AUC 0.80 valid; 0.89 test, inflated by still-open cases; 0.53 on test cases already closed). An action-response model ranks the allowed actions by expected recovery net of channel cost. Every decision gets three plain-English reasons from TreeSHAP. There is no LLM on the decision path.
+- **Models:** calibrated LightGBM P(cure within 30 days) on 105 features (AUC 0.80 valid; 0.90 test, inflated by still-open cases; 0.53 on test cases already closed). An action-response model ranks the allowed actions by expected recovery net of channel cost. Every decision gets three plain-English reasons from TreeSHAP. There is no LLM on the decision path.
 - **Human review:** agents accept, modify or reject with a reason. The nightly plan for all 96,000 open cases (`make nba`) is allocated under channel and agent capacity, and automated messages are held until a team lead approves. Supervisors approve settlements, legal referrals, stop-contact and hardship programmes that need a hardship specialist; a team lead confirms the supportive-only treatment and agent-level programmes (POL-COLL-004 §4.2, rule HS-APPROVAL-01). Every decision is logged and can be replayed (40/40 identical). A kill-switch reverts to the incumbent strategy.
 - **Backtest on today's book (96,000 open cases):**
   - 70.0% of the incumbent's recommendations would break a contact rule or the hardship safeguard, against 0 for Collections360.
   - Mean pressure falls from 2.35 to 0.70 (2.44 to 0.45 on hardship cases), and contact cost today from $136k to $78k.
 - **Off-policy on 128,757 historical contacts** (randomly assigned cases, after the training window; doubly robust):
-  - response rate per contact rises from 11.9% to 13.1%;
-  - cost per contact falls from $1.48 to $0.55;
-  - expected recovery net of cost rises by **$10.40 per contact**.
+  - response rate per contact rises from 11.9% to 13.0%;
+  - cost per contact falls from $1.48 to $0.56;
+  - expected recovery net of cost rises by **$9.79 per contact**.
   - The incumbent chose channels by rules, so this rests on the response and propensity models.
 - **No cure-rate lift can be claimed yet:** the randomised strategy cells cure at statistically similar rates. That is what a live randomised trial (design §Business value) would measure.
-- **Fairness (offline, model risk only):** pressure gaps and disparate-impact ratios by protected group, compared with the incumbent. Marital status and vulnerability are flagged for review. Vulnerable customers get *less* high pressure, because the hardship safeguard applies more often (71% vs 48%). The marital-status gap ('undisclosed' 0.75% vs 'widowed' 1.43% high pressure, similar hardship shares) rests on small counts and is left for model risk to review.
+- **Fairness (offline, model risk only):** pressure gaps and disparate-impact ratios by protected group, compared with the incumbent. Age band, marital status and vulnerability are flagged for review. Vulnerable customers get *less* high pressure, because the hardship safeguard applies more often (71% vs 48%). The marital-status gap ('undisclosed' 0.75% vs 'widowed' 1.43% high pressure, similar hardship shares) rests on small counts and is left for model risk to review.
 
 ## Repo map
 

@@ -45,7 +45,7 @@ make api                 # FastAPI on :8000 (/docs)
 | 1. Data Product Factory | Arya | **Done.** Bronze → silver (dbt) → gold C360, identity resolution + steward feedback, DQ report, drift monitor, data contract |
 | 2. Insight and NLP | Arya | **Done.** Dev 20/21 with the LLM (gpt-oss-120b on DeepInfra), 17/21 offline. p50 ~4.5 s / p95 ~10 s. Per-role rules. `submission/benchmark_answers.csv` covers all 35 questions |
 | Glue: governance, contract, API, app, CI | Arya | **Done.** Layer 3 and 4 placeholders now replaced by the real layers |
-| 3. Feature Store (structured + text features, one definition, parity test) | Naman (built in Arya's session) | **Done.** 107 features (6 safeguard-only), training set 367k cases, SQLite online store (96k open cases), parity 0 mismatches, rule-based text extraction. `make features` (~60 s). Notes: `docs/handoff/layer3_features.md` |
+| 3. Feature Store (structured + text features, one definition, parity test) | Naman (built in Arya's session) | **Done.** 111 features (6 safeguard-only), training set 367k cases, SQLite online store (96k open cases), parity 0 mismatches, rule-based text extraction. `make features` (~60 s). Notes: `docs/handoff/layer3_features.md` |
 | 4. Models and Decisioning (guardrail, hardship safeguard, model, NBA + explanations, human review, backtest) | Naman | **Done.** Part 1: 24 contact + 7 hardship rules with citations, monotone safeguard. Part 2 (Naman): calibrated LightGBM P(cure 30d) + action-response model, SHAP reasons, nightly plan under capacity (`make nba`), team-lead/supervisor queues, replay (40/40), kill-switch, backtest + fairness (`docs/model_card.md`, `docs/backtest_report.md`, `docs/fairness_report.md`). Run `make train` after bootstrap (models aren't committed, ~40 s) |
 
 ## 2. Rules (non-negotiable)
@@ -96,7 +96,7 @@ make api                 # FastAPI on :8000 (/docs)
 | `data/gold/c360_customer.parquet` | **golden C360**: 1,017,474 rows, contract `contracts/c360_customer.yaml` | consents (most restrictive), `contact_restrictions`, exposure, worst DPD, open case/PTP, bureau, hardship, `field_lineage`, `dq_status` |
 | `data/gold/case_360.parquet` | 367,229 cases with golden id + case state | guardrail inputs: case flags, bucket, queue, strategy/test cell |
 | `data/gold/contact_events.parquet` | 2.56M deduped contacts with golden id | unified `channel`, outcomes, RPC, PTP |
-| `data/dq/` | `dq_issues.parquet` (58 checks), `profile.parquet` | rendered to `docs/data_quality_report.md` |
+| `data/dq/` | `dq_issues.parquet` (101 checks), `profile.parquet` | rendered to `docs/data_quality_report.md` |
 
 **Joins:**
 - CRM-keyed rows: `system='crm' AND source_key=crm_customer_id`
