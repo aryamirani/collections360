@@ -3,7 +3,7 @@ meta:
   feature_set_version: fs-1.0.0
   entity: case_id at as_of_date (customer history joined through golden_customer_id)
   as_of_rule: only rows with event time strictly before as_of_date; past outcomes only if known before as_of_date
-  count: 107
+  count: 111
 features:
 - feature_name: entry_dpd
   entity: case_id
@@ -560,6 +560,34 @@ features:
   dtype: DOUBLE
   description: Day of month of the latest first salary credit minus the average of the 6 months before (+ = paid later than
     usual)
+- feature_name: payroll_employer_match
+  entity: case_id
+  family: cashflow
+  feature_view: payroll_match
+  source:
+  - transactions.raw_description
+  - transactions.txn_type
+  - customers.employer_name
+  decision_allowed: 'yes'
+  comparison_only:
+  - transactions.raw_description
+  - customers.employer_name
+  owner: Layer 3
+  dtype: DOUBLE
+  description: 1 if the latest payroll credit's payer matches the employer declared in CRM (financial-stability signal; only
+    the match flag is used)
+- feature_name: pay_frequency_mismatch
+  entity: case_id
+  family: cashflow
+  feature_view: payroll_match
+  source:
+  - transactions.posting_date
+  - transactions.txn_type
+  - customers.pay_frequency
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: 1 if the observed payroll cadence (120 days) differs from the declared pay_frequency
 - feature_name: bureau_score_last
   entity: case_id
   family: bureau
@@ -796,32 +824,58 @@ features:
   feature_view: contactability
   source:
   - contact_history.rpc_flag
+  - contact_history.outcome_code
   decision_allowed: 'yes'
   owner: Layer 3
   dtype: DOUBLE
-  description: Right-party-contact rate of outbound calls, 90 days
+  description: Right-party-contact rate of outbound calls, 90 days (LM coded on an answered call is ambiguous and left out)
 - feature_name: call_rpc_rate_daytime_365d
   entity: case_id
   family: contactability
   feature_view: contactability
   source:
   - contact_history.rpc_flag
-  - contact_history.contact_hour_local
+  - contact_history.contact_ts_utc
+  - contact_history.customer_time_zone
   decision_allowed: 'yes'
   owner: Layer 3
   dtype: DOUBLE
-  description: RPC rate of outbound calls before 17:00 local, 365 days
+  description: RPC rate of outbound calls before 17:00 customer-local time (recomputed from UTC in customer_time_zone), 365
+    days
 - feature_name: call_rpc_rate_evening_365d
   entity: case_id
   family: contactability
   feature_view: contactability
   source:
   - contact_history.rpc_flag
-  - contact_history.contact_hour_local
+  - contact_history.contact_ts_utc
+  - contact_history.customer_time_zone
   decision_allowed: 'yes'
   owner: Layer 3
   dtype: DOUBLE
-  description: RPC rate of outbound calls from 17:00 local, 365 days
+  description: RPC rate of outbound calls from 17:00 customer-local time, 365 days
+- feature_name: ptp_on_contact_90d
+  entity: case_id
+  family: contactability
+  feature_view: contactability
+  source:
+  - contact_history.outcome_code
+  - contact_history.ptp_made_flag
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: 'Contacts coded promise-to-pay (corrected code: RPC-NP with a promise counts as PTP, PTP without one as RPC-NP),
+    90 days'
+- feature_name: refused_on_contact_365d
+  entity: case_id
+  family: contactability
+  feature_view: contactability
+  source:
+  - contact_history.outcome_code
+  decision_allowed: 'yes'
+  owner: Layer 3
+  dtype: DOUBLE
+  description: Contacts coded refused-to-pay, 365 days
 - feature_name: rpc_count_365d
   entity: case_id
   family: contactability

@@ -27,7 +27,6 @@ ISO = "('AB','BC','MB','NB','NL','NS','NT','NU','ON','PE','QC','SK','YT')"
 SALUTATIONS = "('Mr.','Ms.','Mrs.','Dr.','Mx.','M.','Mme')"
 EMAIL_OK = "regexp_full_match(lower(trim({c})), '[^@\\s]+@[^@\\s]+\\.[^@\\s]+')"
 POSTAL_RX = "'[A-Z][0-9][A-Z][0-9][A-Z][0-9]'"
-MATCH_THRESHOLD = 85
 
 
 def s(t: str) -> str:
@@ -72,12 +71,14 @@ def prepare(con) -> None:
                                                            "unresolved", "left_damaged"]))
     con.execute("CREATE OR REPLACE TEMP TABLE dq_note_repair AS SELECT * FROM dq_repair_df")
 
-    # payroll descriptor vs the linked customer's employer (rapidfuzz token_set_ratio on normalised names)
+    # payroll descriptor vs the linked customer's employer (same normaliser and matcher as the Layer 3 feature)
     from rapidfuzz import fuzz
+
+    from features.payroll import DESCRIPTOR_NORM, scores
 
     pairs = con.execute(f"""
         SELECT d.deposit_account_id, d.payroll_descriptor_raw, d.payroll_frequency_detected, c.employer_name, c.pay_frequency,
-               employer_norm(regexp_replace(upper(d.payroll_descriptor_raw), '\\s+(PAY|PAIE|PAYROLL|SALAIRE|SAL|DEP|DD)$', '')) AS dn,
+               {DESCRIPTOR_NORM.format(c='d.payroll_descriptor_raw')} AS dn,
                employer_norm(c.employer_name) AS en
         FROM {s('deposit_accounts')} d
         LEFT JOIN {ident('account_crosswalk')} a ON a.account_id = d.deposit_account_id
@@ -85,17 +86,9 @@ def prepare(con) -> None:
         LEFT JOIN (SELECT * FROM {s('customers')} QUALIFY row_number() OVER (PARTITION BY crm_customer_id ORDER BY extract_ts DESC) = 1) c
                ON c.crm_customer_id = gs.primary_crm_customer_id
         WHERE d.payroll_descriptor_raw IS NOT NULL""").df()
-    cache: dict[tuple[str, str], float] = {}
-
-    def score(a, b):
-        if not isinstance(a, str) or not isinstance(b, str):
-            return None
-        k = (a, b)
-        if k not in cache:
-            cache[k] = fuzz.token_set_ratio(a, b)
-        return cache[k]
-
-    pairs["score"] = [score(a, b) for a, b in zip(pairs.dn, pairs.en)]
+    pairs["score"] = scores(pairs.dn.tolist(), pairs.en.tolist())
+    pairs["naive_score"] = [None if not isinstance(a, str) or not isinstance(b, str) else fuzz.token_set_ratio(a, b)
+                            for a, b in zip(pairs.dn, pairs.en)]
     con.register("dq_payroll_df", pairs)
     con.execute("CREATE OR REPLACE TEMP TABLE dq_payroll AS SELECT * FROM dq_payroll_df")
 
@@ -293,22 +286,29 @@ def checks(con) -> list[dict]:
                                         if used else "It is not a decision feature (not in features/feature_list.yaml)."),
         "precision check", "declared_annual_income % 1000")
     # 12 payroll
+    from features.payroll import THRESHOLD
+
     n_link = _rate(con, "SELECT count(*) FROM dq_payroll WHERE score IS NOT NULL")
-    n_match = _rate(con, f"SELECT count(*) FROM dq_payroll WHERE score >= {MATCH_THRESHOLD}")
-    rate = 100.0 * n_match / n_link if n_link else 0.0
+    n_naive = _rate(con, f"SELECT count(*) FROM dq_payroll WHERE naive_score >= {THRESHOLD}")
+    n_match = _rate(con, f"SELECT count(*) FROM dq_payroll WHERE score >= {THRESHOLD}")
+    pct = lambda n: 100.0 * n / n_link if n_link else 0.0
     add("deposit_accounts", "payroll_descriptor_raw", "cross_source_mismatch",
-        f"The payroll deposit's employer (descriptor, e.g. 'PRAIRIE FABRICATIO PAY') does not match the linked "
-        f"customer's CRM employer_name (account -> golden id -> primary CRM record). Names are normalised (suffixes "
-        f"Inc./Ltd./Ltée/Corp, PAY/PAIE, punctuation, case) and compared with rapidfuzz token_set_ratio >= "
-        f"{MATCH_THRESHOLD}: {rate:.1f}% of comparable accounts match.",
-        f"SELECT count(*) FROM dq_payroll WHERE score < {MATCH_THRESHOLD}",
+        "Payroll deposit descriptors are truncated to 18 characters and abbreviated by the payer ('RIVERSIDE PROP MGM "
+        "PAY' for Riverside Property Management (Kelowna)), so a plain fuzzy comparison with the linked customer's CRM "
+        f"employer_name (account -> golden id -> primary CRM record) matches only {pct(n_naive):.1f}% of comparable "
+        f"accounts (rapidfuzz token_set_ratio >= {THRESHOLD} after normalising case, accents, PAY/PAIE and legal "
+        "suffixes Inc./Ltd./Ltée/Corp). Matching each descriptor word as an in-order abbreviation of an employer word "
+        f"raises this to {pct(n_match):.3f}%; the rows counted here are the true mismatches left after that.",
+        f"SELECT count(*) FROM dq_payroll WHERE score < {THRESHOLD}",
         {"accounts_with_payroll_descriptor": "SELECT count(*) FROM dq_payroll",
          "comparable_with_crm_employer": "SELECT count(*) FROM dq_payroll WHERE score IS NOT NULL",
-         "matched": f"SELECT count(*) FROM dq_payroll WHERE score >= {MATCH_THRESHOLD}",
+         "matched_plain_fuzzy": f"SELECT count(*) FROM dq_payroll WHERE naive_score >= {THRESHOLD}",
+         "matched_with_abbreviation_rule": f"SELECT count(*) FROM dq_payroll WHERE score >= {THRESHOLD}",
          "no_crm_employer_on_file": "SELECT count(*) FROM dq_payroll WHERE score IS NULL"},
-        "Reported for review (employer changes, or a stale CRM employer); not used in decisions (employer_name is a "
-        "quasi-identifier, decision_allowed no).",
-        "cross-source check", "deposit_accounts.payroll_descriptor_raw vs customers.employer_name (rapidfuzz)",
+        "Reported for review (an employer change or a stale CRM employer). Layer 3 exposes only the match flag "
+        "(payroll_employer_match, from the payroll transactions before as_of, same matcher: features/payroll.py); "
+        "employer_name itself never enters a decision.",
+        "cross-source check", "deposit_accounts.payroll_descriptor_raw vs customers.employer_name (abbreviation rule + rapidfuzz)",
         total_sql=f"SELECT count(*) FROM {s('deposit_accounts')}")
     add("deposit_accounts", "payroll_frequency_detected", "cross_source_mismatch",
         "Pay frequency detected from deposits differs from the customer's CRM pay_frequency.",

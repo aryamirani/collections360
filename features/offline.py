@@ -39,6 +39,11 @@ def feature_snapshot_id(as_of: date) -> str:
 def _open() -> duckdb.DuckDBPyConnection:
     con = config.connect()
     missing = [m for m in d.register_sources(con) if m != "src_text"]
+    if missing == ["src_paymatch"] and config.data_available():  # derived lookup: build it on first use
+        from features import payroll
+
+        payroll.build(verbose=False)
+        missing = [m for m in d.register_sources(con) if m != "src_text"]
     if missing:
         raise FileNotFoundError(f"Layer 1 data missing for {missing}; run `make bootstrap` first")
     return con

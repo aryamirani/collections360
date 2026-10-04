@@ -38,6 +38,9 @@ class Feature:
     decision_allowed: str = "yes"
     fill: float | None = None  # value when the customer has no history in the window (counts -> 0)
     dtype: str = "DOUBLE"  # DOUBLE | VARCHAR
+    # decision_allowed='no' quasi-identifier sources used only inside a comparison (the feature is the match flag;
+    # the value itself never reaches the model). governance/checks.py allows exactly these, never protected / proxies.
+    comparison_only: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -56,9 +59,9 @@ class FeatureView:
         return self.sql.format(spine=spine)
 
 
-def F(name, description, source, decision_allowed="yes", fill=None, dtype="DOUBLE") -> Feature:
+def F(name, description, source, decision_allowed="yes", fill=None, dtype="DOUBLE", comparison_only=()) -> Feature:
     src = tuple(source) if isinstance(source, (list, tuple)) else (source,)
-    return Feature(name, description, src, decision_allowed, fill, dtype)
+    return Feature(name, description, src, decision_allowed, fill, dtype, tuple(comparison_only))
 
 
 # ============================================================================================ sources
@@ -83,7 +86,8 @@ SOURCES = {
 def register_sources(con: duckdb.DuckDBPyConnection) -> list[str]:
     """Views over the Layer 1 Parquet (and text_insights when built). Returns the missing sources."""
     missing = []
-    sources = dict(SOURCES, src_text=config.TEXT_INSIGHTS)  # resolved at call time (sample builds re-root outputs)
+    # resolved at call time (sample builds re-root outputs)
+    sources = dict(SOURCES, src_text=config.TEXT_INSIGHTS, src_paymatch=config.FEATURES_DIR / "payroll_employer_match.parquet")
     for name, path in sources.items():
         if Path(path).exists():
             con.execute(f"CREATE OR REPLACE VIEW {name} AS SELECT * FROM read_parquet({sql_str(Path(path).as_posix())})")
@@ -467,6 +471,56 @@ FROM j GROUP BY case_id, as_of_date
     ),
 )
 
+PAYROLL_MATCH = FeatureView(
+    name="payroll_match",
+    family="cashflow",
+    lookback_days=120,
+    description="Payroll credits (transactions, txn_type payroll) in the 120 days before as_of. "
+                "payroll_employer_match: the latest credit's descriptor matches the employer declared in CRM "
+                "(features/payroll.py: abbreviation-aware, rapidfuzz fallback; only the flag is used, never the name). "
+                "pay_frequency_mismatch: the cadence of the credits (median gap: <= 10 days weekly, <= 20 twice a "
+                "month, <= 40 monthly) differs from the declared pay_frequency (biweekly and semi-monthly both count "
+                "as twice a month; 'irregular' or fewer than 3 credits -> missing). The declared employer and pay "
+                "frequency are CRM values at the snapshot (CRM keeps no history of them).",
+    tables=("transactions", "customers"),
+    sql="""
+WITH p AS (
+    SELECT x.golden_customer_id, t.posting_date AS d, t.raw_description
+    FROM src_txn t JOIN src_axw x ON x.account_id = t.account_id
+    WHERE t.txn_type = 'payroll' AND x.golden_customer_id IN (SELECT golden_customer_id FROM {spine})
+), j AS (
+    SELECT s.case_id, s.as_of_date, p.d, m.matched, m.declared_pay_frequency,
+           row_number() OVER (PARTITION BY s.case_id, s.as_of_date ORDER BY p.d DESC, p.raw_description) AS rn,
+           date_diff('day', lag(p.d) OVER (PARTITION BY s.case_id, s.as_of_date ORDER BY p.d, p.raw_description), p.d)
+               AS gap
+    FROM {spine} s
+    JOIN p ON p.golden_customer_id = s.golden_customer_id AND p.d < s.as_of_date
+          AND p.d >= s.as_of_date - INTERVAL 120 DAY
+    LEFT JOIN src_paymatch m ON m.golden_customer_id = p.golden_customer_id AND m.raw_description = p.raw_description
+), a AS (
+    SELECT case_id, as_of_date, max(matched::INT) FILTER (WHERE rn = 1) AS match_last,
+           max(declared_pay_frequency) AS decl, count(*) AS n, median(gap) FILTER (WHERE gap > 0) AS med_gap
+    FROM j GROUP BY case_id, as_of_date
+)
+SELECT case_id, as_of_date, match_last::DOUBLE AS payroll_employer_match,
+       CASE WHEN n < 3 OR med_gap IS NULL OR decl IS NULL OR decl NOT IN ('weekly', 'biweekly', 'semi_monthly', 'monthly')
+                 THEN NULL
+            WHEN (CASE WHEN med_gap <= 10 THEN 'weekly' WHEN med_gap <= 20 THEN 'twice_monthly'
+                       WHEN med_gap <= 40 THEN 'monthly' ELSE 'irregular' END)
+               = (CASE decl WHEN 'weekly' THEN 'weekly' WHEN 'monthly' THEN 'monthly' ELSE 'twice_monthly' END)
+                 THEN 0 ELSE 1 END::DOUBLE AS pay_frequency_mismatch
+FROM a
+""",
+    features=(
+        F("payroll_employer_match", "1 if the latest payroll credit's payer matches the employer declared in CRM "
+          "(financial-stability signal; only the match flag is used)",
+          ["transactions.raw_description", "transactions.txn_type", "customers.employer_name"],
+          comparison_only=["transactions.raw_description", "customers.employer_name"]),
+        F("pay_frequency_mismatch", "1 if the observed payroll cadence (120 days) differs from the declared "
+          "pay_frequency", ["transactions.posting_date", "transactions.txn_type", "customers.pay_frequency"]),
+    ),
+)
+
 BUREAU = FeatureView(
     name="bureau",
     family="bureau",
@@ -589,14 +643,16 @@ CONTACTABILITY = FeatureView(
     tables=("contact_history",),
     sql="""
 WITH e AS (
-    SELECT golden_customer_id, contact_ts_utc AS ts, channel, direction, rpc_flag, contact_hour_local AS h,
+    SELECT golden_customer_id, contact_ts_utc AS ts, channel, direction, rpc_flag, contact_hour_local_corrected AS h,
+           outcome_code_corrected AS outcome, outcome_inconsistency = 'left_message_but_answered' AS lm_ambiguous,
+
            sms_delivered_flag, sms_reply_flag, payment_link_id, link_clicked_flag, link_payment_flag,
            email_delivered_flag, email_clicked_flag, payment_taken_flag, payment_amount, dispute_raised_flag,
            complaint_raised_flag, cease_request_flag, hardship_mentioned_flag, callback_requested_flag
     FROM src_ce
     WHERE golden_customer_id IN (SELECT golden_customer_id FROM {spine}) AND channel <> 'system'
 ), j AS (
-    SELECT s.case_id, s.as_of_date, e.*,
+    SELECT s.case_id, s.as_of_date, e.* REPLACE (coalesce(e.lm_ambiguous, false) AS lm_ambiguous),
            e.ts < s.as_of_date - INTERVAL 7 DAY AS settled
     FROM {spine} s
     JOIN e ON e.golden_customer_id = s.golden_customer_id AND e.ts < s.as_of_date
@@ -613,12 +669,14 @@ SELECT case_id, as_of_date,
            AS contacts_inbound_90d,
        count(*) FILTER (WHERE channel = 'call' AND direction = 'outbound'
            AND ts >= as_of_date - INTERVAL 90 DAY)::DOUBLE AS call_attempts_90d,
-       avg(rpc_flag::INT) FILTER (WHERE channel = 'call' AND direction = 'outbound'
+       avg(rpc_flag::INT) FILTER (WHERE channel = 'call' AND direction = 'outbound' AND NOT lm_ambiguous
            AND ts >= as_of_date - INTERVAL 90 DAY)::DOUBLE AS call_rpc_rate_90d,
-       avg(rpc_flag::INT) FILTER (WHERE channel = 'call' AND direction = 'outbound' AND h < 17)::DOUBLE
-           AS call_rpc_rate_daytime_365d,
-       avg(rpc_flag::INT) FILTER (WHERE channel = 'call' AND direction = 'outbound' AND h >= 17)::DOUBLE
-           AS call_rpc_rate_evening_365d,
+       avg(rpc_flag::INT) FILTER (WHERE channel = 'call' AND direction = 'outbound' AND NOT lm_ambiguous
+           AND h < 17)::DOUBLE AS call_rpc_rate_daytime_365d,
+       avg(rpc_flag::INT) FILTER (WHERE channel = 'call' AND direction = 'outbound' AND NOT lm_ambiguous
+           AND h >= 17)::DOUBLE AS call_rpc_rate_evening_365d,
+       count(*) FILTER (WHERE outcome = 'PTP' AND ts >= as_of_date - INTERVAL 90 DAY)::DOUBLE AS ptp_on_contact_90d,
+       count(*) FILTER (WHERE outcome = 'RTP')::DOUBLE AS refused_on_contact_365d,
        count(*) FILTER (WHERE rpc_flag)::DOUBLE AS rpc_count_365d,
        date_diff('day', max(ts) FILTER (WHERE rpc_flag)::DATE, as_of_date)::DOUBLE AS days_since_rpc,
        avg(sms_reply_flag::INT) FILTER (WHERE channel = 'sms' AND sms_delivered_flag AND settled)::DOUBLE
@@ -653,11 +711,16 @@ FROM j GROUP BY case_id, as_of_date
         F("contacts_inbound_90d", "Customer-initiated contacts (inbound call / IVR / chat), 90 days",
           "contact_history.direction", fill=0),
         F("call_attempts_90d", "Outbound call attempts, 90 days", "contact_history.channel", fill=0),
-        F("call_rpc_rate_90d", "Right-party-contact rate of outbound calls, 90 days", "contact_history.rpc_flag"),
-        F("call_rpc_rate_daytime_365d", "RPC rate of outbound calls before 17:00 local, 365 days",
-          ["contact_history.rpc_flag", "contact_history.contact_hour_local"]),
-        F("call_rpc_rate_evening_365d", "RPC rate of outbound calls from 17:00 local, 365 days",
-          ["contact_history.rpc_flag", "contact_history.contact_hour_local"]),
+        F("call_rpc_rate_90d", "Right-party-contact rate of outbound calls, 90 days (LM coded on an answered call is "
+          "ambiguous and left out)", ["contact_history.rpc_flag", "contact_history.outcome_code"]),
+        F("call_rpc_rate_daytime_365d", "RPC rate of outbound calls before 17:00 customer-local time (recomputed from "
+          "UTC in customer_time_zone), 365 days", ["contact_history.rpc_flag", "contact_history.contact_ts_utc",
+                                                    "contact_history.customer_time_zone"]),
+        F("call_rpc_rate_evening_365d", "RPC rate of outbound calls from 17:00 customer-local time, 365 days",
+          ["contact_history.rpc_flag", "contact_history.contact_ts_utc", "contact_history.customer_time_zone"]),
+        F("ptp_on_contact_90d", "Contacts coded promise-to-pay (corrected code: RPC-NP with a promise counts as PTP, PTP "
+          "without one as RPC-NP), 90 days", ["contact_history.outcome_code", "contact_history.ptp_made_flag"], fill=0),
+        F("refused_on_contact_365d", "Contacts coded refused-to-pay, 365 days", "contact_history.outcome_code", fill=0),
         F("rpc_count_365d", "Right-party contacts (any channel), 365 days", "contact_history.rpc_flag", fill=0),
         F("days_since_rpc", "Days since the last right-party contact (within 365 days)", "contact_history.rpc_flag"),
         F("sms_reply_rate_365d", "Replies / delivered SMS (contacts >= 7 days before as_of)",
@@ -758,7 +821,8 @@ FROM j GROUP BY case_id, as_of_date
 )
 
 REGISTRY: tuple[FeatureView, ...] = (CASE_CONTEXT, CASE_HISTORY, DELINQUENCY, LOAN_PAYMENTS, CARD_PAYMENTS,
-                                     CASHFLOW_TXN, CASHFLOW_SALARY, BUREAU, PROMISES, CONTACTABILITY, TEXT)
+                                     CASHFLOW_TXN, CASHFLOW_SALARY, PAYROLL_MATCH, BUREAU, PROMISES, CONTACTABILITY,
+                                     TEXT)
 
 
 def all_features(views: tuple[FeatureView, ...] = REGISTRY) -> list[tuple[FeatureView, Feature]]:
@@ -831,6 +895,7 @@ def feature_list_doc() -> dict:
             "feature_view": v.name,
             "source": list(f.source),
             "decision_allowed": f.decision_allowed,
+            **({"comparison_only": list(f.comparison_only)} if f.comparison_only else {}),
             "owner": v.owner,
             "dtype": f.dtype,
             "description": f.description,

@@ -95,6 +95,9 @@ def check_feature_list(features: Iterable[dict]) -> list[Violation]:
         decision = normalise_decision(f.get("decision_allowed", "yes"))
         family = str(f.get("family", "")).lower()
         sources = _split_sources(f.get("source", f.get("sources")))
+        # quasi-identifiers used only inside a comparison (the feature is the match flag, e.g. payroll payer vs declared
+        # employer). Never protected attributes or proxies: F2 below still blocks those.
+        comparison_only = set(_split_sources(f.get("comparison_only")))
         if decision not in DECISION_VALUES:
             violations.append(Violation("F5", name, "-", f"decision_allowed={decision!r} not in {DECISION_VALUES}"))
             continue
@@ -117,6 +120,8 @@ def check_feature_list(features: Iterable[dict]) -> list[Violation]:
                 )
             if e.get("decision_allowed") == "no":
                 if ref in FREE_TEXT_SOURCES and family == "text":
+                    continue
+                if ref in comparison_only and e.get("tag") == "Quasi-identifier" and not e.get("proxy"):
                     continue
                 violations.append(
                     Violation("F4", name, ref, f"source has decision_allowed=no (tag: {e.get('tag')})")

@@ -96,14 +96,15 @@ def test_contactability_point_in_time_and_settling():
         ('G1', TIMESTAMP '2026-05-30 10:00', 'call', 'outbound', true, 10, NULL::VARCHAR, false, false),
         ('G1', TIMESTAMP '2026-06-01 08:00', 'call', 'outbound', true, 10, NULL, false, false),   -- on as_of: excluded
         ('G1', TIMESTAMP '2026-05-31 10:00', 'sms', 'outbound', false, 18, 'PL1', true, true))    -- < 7 days: unsettled
-        t(golden_customer_id, contact_ts_utc, channel, direction, rpc_flag, contact_hour_local, payment_link_id,
+        t(golden_customer_id, contact_ts_utc, channel, direction, rpc_flag, contact_hour_local_corrected, payment_link_id,
           link_clicked_flag, link_payment_flag)""")
     for col, typ in [("sms_delivered_flag", "BOOLEAN"), ("sms_reply_flag", "BOOLEAN"),
                      ("email_delivered_flag", "BOOLEAN"), ("email_clicked_flag", "BOOLEAN"),
                      ("payment_taken_flag", "BOOLEAN"), ("payment_amount", "DOUBLE"),
                      ("dispute_raised_flag", "BOOLEAN"), ("complaint_raised_flag", "BOOLEAN"),
                      ("cease_request_flag", "BOOLEAN"), ("hardship_mentioned_flag", "BOOLEAN"),
-                     ("callback_requested_flag", "BOOLEAN")]:
+                     ("callback_requested_flag", "BOOLEAN"), ("outcome_code_corrected", "VARCHAR"),
+                     ("outcome_inconsistency", "VARCHAR")]:
         con.execute(f"ALTER TABLE src_ce ADD COLUMN {col} {typ}")
     d.compute_features(con, views=(d.CONTACTABILITY,))
     r = dict(con.execute("SELECT case_id, struct_pack(o7 := contacts_out_7d, calls := call_attempts_90d, "
@@ -112,3 +113,25 @@ def test_contactability_point_in_time_and_settling():
     assert r["C1"] == {"o7": 2.0, "calls": 1.0, "links": 0.0, "rpc": 2.0, "n_rpc": 1.0}
     # at 2026-09-28: both calls are > 90 days old, all three are within 365 days and the link has settled
     assert r["C2"] == {"o7": 0.0, "calls": 0.0, "links": 1.0, "rpc": 119.0, "n_rpc": 2.0}
+
+
+def test_contactability_uses_corrected_outcomes_and_skips_ambiguous_lm():
+    con = _con_with_spine()
+    con.execute("""CREATE TABLE src_ce AS SELECT * FROM (VALUES
+        ('G1', TIMESTAMP '2026-05-20 10:00', 'call', 'outbound', true, 10, 'PTP', NULL::VARCHAR),
+        ('G1', TIMESTAMP '2026-05-21 10:00', 'call', 'outbound', false, 10, 'LM', 'left_message_but_answered'),
+        ('G1', TIMESTAMP '2026-05-22 10:00', 'call', 'outbound', false, 20, 'NA', NULL))
+        t(golden_customer_id, contact_ts_utc, channel, direction, rpc_flag, contact_hour_local_corrected,
+          outcome_code_corrected, outcome_inconsistency)""")
+    for col, typ in [("payment_link_id", "VARCHAR"), ("link_clicked_flag", "BOOLEAN"), ("link_payment_flag", "BOOLEAN"),
+                     ("sms_delivered_flag", "BOOLEAN"), ("sms_reply_flag", "BOOLEAN"),
+                     ("email_delivered_flag", "BOOLEAN"), ("email_clicked_flag", "BOOLEAN"),
+                     ("payment_taken_flag", "BOOLEAN"), ("payment_amount", "DOUBLE"),
+                     ("dispute_raised_flag", "BOOLEAN"), ("complaint_raised_flag", "BOOLEAN"),
+                     ("cease_request_flag", "BOOLEAN"), ("hardship_mentioned_flag", "BOOLEAN"),
+                     ("callback_requested_flag", "BOOLEAN")]:
+        con.execute(f"ALTER TABLE src_ce ADD COLUMN {col} {typ}")
+    d.compute_features(con, views=(d.CONTACTABILITY,))
+    r = con.execute("SELECT call_rpc_rate_90d, call_rpc_rate_daytime_365d, call_rpc_rate_evening_365d, ptp_on_contact_90d "
+                    "FROM features WHERE case_id = 'C1'").fetchone()
+    assert r == (0.5, 1.0, 0.0, 1.0)  # the ambiguous LM call is in neither numerator nor denominator

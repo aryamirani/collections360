@@ -1,12 +1,13 @@
 """Build the Layer 3 feature store end to end (`make features`).
 
-    uv run python -m features.build                      # list -> text -> offline -> online -> manifest
+    uv run python -m features.build                      # list -> text -> payroll -> offline -> online -> manifest
     uv run python -m features.build --sample 5000        # dev run, outputs under data/features/sample/
     uv run python -m features.build --steps offline,online   # skip text (re-uses text_insights.parquet)
 
 Steps:
   list     features/feature_list.yaml from the registry (governance CI reads it)
   text     data/features/text_insights.parquet (+ text_eval.json) from agent notes + call transcripts (no LLM)
+  payroll  data/features/payroll_employer_match.parquet (payroll payer vs declared employer, features/payroll.py)
   offline  data/features/offline/training_set.parquet (one row per case at case open, labels, split)
   online   data/features/online.sqlite + offline/serving_snapshot.parquet (open cases at 2026-09-28)
   manifest data/features/offline/feature_manifest.json (always written at the end)
@@ -20,7 +21,7 @@ import time
 
 from features import config
 
-ALL_STEPS = ["list", "text", "offline", "online"]
+ALL_STEPS = ["list", "text", "payroll", "offline", "online"]
 
 
 def main(argv: list[str] | None = None) -> dict:
@@ -50,6 +51,11 @@ def main(argv: list[str] | None = None) -> dict:
         t0 = time.time()
         build["text"] = text.build(limit=args.sample * 20 if args.sample else None)
         build["seconds"]["text"] = round(time.time() - t0, 1)
+    if "payroll" in steps:
+        from features import payroll
+
+        build["payroll"] = payroll.build()
+        build["seconds"]["payroll"] = build["payroll"]["seconds"]
     if "offline" in steps:
         res = offline.build_training_set(sample=args.sample)
         build["offline"] = res
@@ -61,7 +67,7 @@ def main(argv: list[str] | None = None) -> dict:
     build["seconds"]["total"] = round(time.time() - t_all, 1)
     if config.MANIFEST.exists():  # keep the results of steps not re-run this time
         old = json.loads(config.MANIFEST.read_text()).get("build", {})
-        for k in ("text", "offline", "online"):
+        for k in ("text", "payroll", "offline", "online"):
             if k not in build and k in old:
                 build[k] = old[k]
                 build["seconds"].setdefault(k, old.get("seconds", {}).get(k))
