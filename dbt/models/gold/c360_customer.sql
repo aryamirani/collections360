@@ -11,6 +11,21 @@
 --   * Money / DPD: accounts present at the snapshot (snapshot_date = as_of_date), summed / maxed per person.
 -- Never carries protected attributes or proxies (age, gender, FSA, vulnerability, accessibility, ...): Q8.
 
+{%- set proper_case_full_name -%}
+{#- Display casing: every word that is entirely upper case (2+ letters; single-letter initials are left alone) is
+    capitalised per hyphen part and apostrophe part (O'Brien, St-Laurent, D'Angelo); Mc + capital (McDonald); Mac +
+    capital only when a consonant follows and 3+ letters after it (MacKenzie, MacDonald; not Mack, Macias, Machado).
+    Words already in mixed case are never touched. -#}
+array_to_string(list_transform(string_split(trim(full_name_raw), ' '), w ->
+    case when w = upper(w) and regexp_matches(w, '[A-Z]{2}') then
+        array_to_string(list_transform(string_split(lower(w), '-'), h ->
+            array_to_string(list_transform(string_split(h, ''''), p ->
+                case when regexp_matches(p, '^mc[a-z]{2,}$') then 'Mc' || upper(substr(p, 3, 1)) || substr(p, 4)
+                     when regexp_matches(p, '^mac[bcdfgjklmnpqrstvwxz][a-z]{3,}$') then 'Mac' || upper(substr(p, 4, 1)) || substr(p, 5)
+                     else upper(substr(p, 1, 1)) || substr(p, 2) end), '''')), '-')
+    else w end), ' ')
+{%- endset -%}
+
 {{ config(location=gold_location('c360_customer'), pre_hook='SET threads=1',
           post_hook="SET threads={{ env_var('L1_DUCKDB_THREADS', '3') }}") }}  {# wide list/map rows: 1 thread stays under the memory cap #}
 
@@ -198,7 +213,9 @@ select
     source_system_count,
     min_match_confidence,
     match_status,
-    full_name_raw as full_name,
+    -- Display casing: all-upper-case words in the name (first names keyed in caps, identity fallback records with no CRM
+    -- record) are proper-cased. The raw value stays in the source named by field_lineage.
+    {{ proper_case_full_name }} as full_name,
     case when q6_dob then null else dob_raw end as date_of_birth,
     case when q6_phone then null else phone_raw end as primary_phone_e164,
     primary_phone_type,

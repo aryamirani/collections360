@@ -559,12 +559,10 @@ def find_test(results: dict, name: str | None) -> tuple[str | None, int | None]:
     return name, None
 
 
-def main() -> None:
-    con = connect()
-    results = dbt_results()
+def evaluate(con, checks: list[dict], start: int, results: dict, totals: dict[str, int]) -> list[dict]:
+    """Run each check's SQL and return register rows numbered DQ-<start>, DQ-<start+1>, ..."""
     rows = []
-    totals: dict[str, int] = {}
-    for i, c in enumerate(CHECKS, 1):
+    for i, c in enumerate(checks, start):
         t = c["table"]
         n = int(con.execute(c["rows_sql"]).fetchone()[0] or 0)
         if c.get("total_sql"):
@@ -575,6 +573,8 @@ def main() -> None:
                 totals[base] = int(con.execute(f"SELECT count(*) FROM {b(base)}").fetchone()[0])
             total = totals[base]
         extra = {k: int(con.execute(v).fetchone()[0] or 0) for k, v in c.get("extra_sql", {}).items()}
+        if c.get("drop_zero_extras"):
+            extra = {k: v for k, v in extra.items() if v}
         test_name, failures = find_test(results, c.get("dbt_test"))
         rows.append({
             "issue_id": f"DQ-{i:03d}",
@@ -594,11 +594,49 @@ def main() -> None:
             "dbt_test_failures": failures,
         })
         print(f"DQ-{i:03d} {t:28s} {c['issue_type']:20s} {n:>10,d}  {extra or ''}", flush=True)
+    return rows
 
-    rows += contract_rule_rows(con, results, start=len(rows) + 1)
-    df = pd.DataFrame(rows)
+
+def standardisation_rows(con, start: int) -> list[dict]:
+    """Entries for the standardisations the identity pipeline performs (dq/standardisation.py)."""
+    from dq import standardisation
+
+    standardisation.prepare(con)
+    return evaluate(con, standardisation.checks(), start, {}, {})
+
+
+def write_register(df: pd.DataFrame) -> None:
     DQ_DIR.mkdir(parents=True, exist_ok=True)
     df.to_parquet(DQ_DIR / "dq_issues.parquet", index=False)
+    print(f"register written: {DQ_DIR / 'dq_issues.parquet'} ({len(df)} issues)")
+
+
+def refresh_standardisation() -> None:
+    """Recompute only the identity-standardisation entries in the existing register (keeps every other row, and the
+    dbt test results already stored in it, as they are)."""
+    path = DQ_DIR / "dq_issues.parquet"
+    old = pd.read_parquet(path)
+    keep = old[old.detected_by != "identity standardisation"].reset_index(drop=True)
+    new = pd.DataFrame(standardisation_rows(connect(), len(keep) + 1))
+    write_register(pd.concat([keep, new], ignore_index=True))
+
+
+def main(argv: list[str] | None = None) -> None:
+    import argparse
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--standardisation-only", action="store_true",
+                    help="recompute only the identity-standardisation entries in the existing register")
+    if ap.parse_args(argv).standardisation_only:
+        return refresh_standardisation()
+    con = connect()
+    results = dbt_results()
+    totals: dict[str, int] = {}
+    rows = evaluate(con, CHECKS, 1, results, totals)
+    rows += contract_rule_rows(con, results, start=len(rows) + 1)
+    rows += standardisation_rows(con, len(rows) + 1)  # after the contract rules, so earlier ids stay put
+    df = pd.DataFrame(rows)
+    write_register(df)
 
     # dbt test summary and quarantine counts, for the report
     tests = pd.DataFrame([{"test": k, **v} for k, v in results.items()])
@@ -612,7 +650,6 @@ def main() -> None:
         ).fetchall():
             qrows.append({"table": p.stem, "quarantine_reason": reason, "rows": int(cnt)})
     pd.DataFrame(qrows, columns=["table", "quarantine_reason", "rows"]).to_parquet(DQ_DIR / "quarantine_summary.parquet", index=False)
-    print(f"register written: {DQ_DIR / 'dq_issues.parquet'} ({len(df)} issues)")
 
 
 if __name__ == "__main__":

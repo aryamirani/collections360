@@ -31,6 +31,7 @@ Column names and types follow the contract's schema section. Survivorship:
   - Name, DOB, phone, postal code and the contact-window fields come from the **survivor CRM record**: not soft-deleted, then most recent `last_profile_update_ts`.
   - Email is the most recent **verified** email across the person's CRM records.
   - Golden ids with no CRM record (17,501) fall back to the identity anchor record (standardised party record).
+- **Display casing (4 Oct):** `full_name` has every all-upper-case word (2+ letters) proper-cased: 23,117 of 1,001,041 names changed (1,068 entirely upper case, all identity-fallback records with no CRM record, plus 22,049 CRM names with an all-caps first name such as `PATRICK St Laurent`). Rules: hyphen and apostrophe parts are capitalised (`St-Laurent`, `O'Brien`), `Mc` + capital (`McDonald`), `Mac` + capital only before a consonant with 3+ letters after it (`MacKenzie`; `Mack`, `Macias` and `Machado` are left alone). Mixed-case words and single-letter initials are never touched. The raw value is untouched in its source, which `field_lineage['full_name']` names. Limit: fallback names come from the identity standardiser, which has already dropped accents and apostrophes (`OBRIEN`), so those cannot be restored. The SQL is the `proper_case_full_name` block in `c360_customer.sql`.
 - **Phone when confidence is below the auto-link threshold** (`min_match_confidence < 0.95`, var `auto_link_threshold`): the phone comes from the open case's **delinquent account's own system** (party record), and `field_lineage` says so.
 - **Consents:** most restrictive. Logical AND across all linked CRM records, null counts as false, and no CRM record means false. Any `cease` or `deceased` restriction forces every contact consent to false (Q4).
 - **contact_restrictions:** union of every flag on any linked record:
@@ -107,6 +108,10 @@ Current distribution:
   - `int_c360_keys`, `int_c360_base` and `c360_customer` run with `SET threads=1` (a pre_hook; a post_hook restores the thread count). A list aggregation over 1M groups with 3 threads runs out of memory.
 - The `int_*` tables live in `data/warehouse.duckdb` (dbt-owned). Read gold from the Parquet.
 - `built_ts` is the build wall-clock time (technical). All business logic uses `as_of_date = 2026-09-28`.
+
+## DQ register entries for identity standardisation (4 Oct)
+
+`dq/standardisation.py` adds 22 register entries (DQ-059 to DQ-080, `detected_by = "identity standardisation"`) for what `identity/standardise.py` already normalises: phone format variants and unparseable phones per source, masked card phones, postal code format variants per source, `Last, First` / surname-first name layouts per source, and all-caps CRM first names. Counts come from the raw bronze columns, cross-checked against `data/identity/party_records.parquet`. They are appended after the contract rules, so the earlier ids did not move. Refresh only these entries (about 20 s, keeps the dbt test results already in the register): `uv run python -m dq.report --standardisation-only`. A full `dq.report` rebuilds them too.
 
 ## Gaps / next steps
 

@@ -2,6 +2,7 @@
 
     uv run python -m dq.report                 # rebuild data/dq/dq_issues.parquet, then render
     uv run python -m dq.report --render-only   # render from the existing register
+    uv run python -m dq.report --standardisation-only   # refresh only the identity-standardisation entries, then render
 
 Inputs (all produced by the pipeline): data/dq/dq_issues.parquet, data/dq/dbt_tests.parquet,
 data/dq/quarantine_summary.parquet, data/dq/profile.parquet, data/bronze/_manifest.parquet.
@@ -108,7 +109,7 @@ def render() -> str:
             out.append("- **Breakdown:** " + "; ".join(f"{k.replace('_', ' ')} = {v:,}" for k, v in bd.items()))
         out.append(f"- **Handling:** {r.handling}")
         det = f"- **Detected by:** {r.detected_by}"
-        if r.dbt_test:
+        if isinstance(r.dbt_test, str) and r.dbt_test:  # NaN (no test) is truthy, so test the type
             f = "" if pd.isna(r.dbt_test_failures) else f" ({int(r.dbt_test_failures):,} failing rows in silver)"
             det += f"; dbt test `{r.dbt_test}`{f}"
         out.append(det)
@@ -166,11 +167,13 @@ def render() -> str:
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--render-only", action="store_true")
+    ap.add_argument("--standardisation-only", action="store_true",
+                    help="recompute only the identity-standardisation entries (keeps the rest of the register)")
     args = ap.parse_args(argv)
     if not args.render_only:
         from dq import register
 
-        register.main()
+        register.main(["--standardisation-only"] if args.standardisation_only else [])
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(render())
     print(f"report written: {OUT}")
