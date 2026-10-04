@@ -106,7 +106,7 @@ def _md(text: str) -> str:
 
 def render_nba(nba: NBAResponse) -> None:
     if nba.is_placeholder:
-        placeholder("Layer 4, Shardul", "fixture recommendation. The real one comes from "
+        placeholder("Layer 4", "fixture recommendation. The real one comes from "
                     "<code>decisioning.nba.recommend(case_id)</code>; the review flow below is real and logged.")
     act = ACTION_CATALOGUE.get(nba.action, {})
     timing = ""

@@ -67,7 +67,7 @@ rows = [
     layer_row("Layer 3 · Feature store", status["feature_list"],
               "features/feature_list.yaml, offline training set, online SQLite store, text insights", "Naman"),
     layer_row("Layer 4 · NBA and review", nba_provider.decisioning_available(),
-              "guardrail, hardship safeguard, models (make train), nightly plan (make nba), review, replay", "Shardul"),
+              "guardrail, hardship safeguard, models (make train), nightly plan (make nba), review, replay", "Naman"),
     layer_row("Decision log", status["decision_log"], "data/decisions/decision_log.jsonl", "shared"),
 ]
 common.html("<table style='width:100%;font-size:0.9rem'><tr><th align=left>Component</th><th align=left>Status</th>"
