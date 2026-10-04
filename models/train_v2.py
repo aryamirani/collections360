@@ -328,10 +328,6 @@ def write_slices(v2_version: str, v1_version: str, holdouts: dict[date, pd.DataF
     return out
 
 
-if __name__ == "__main__":
-    main()
-
-
 # ------------------------------------------------------------------------------------------- model card
 
 
@@ -456,3 +452,7 @@ def write_card(meta2: dict, v1_meta: dict, v2_current: bool, path: Path = v1.MOD
         text += "\n## Action-response model" + response
     path.write_text(text)
     return path
+
+
+if __name__ == "__main__":
+    main()

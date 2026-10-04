@@ -391,6 +391,9 @@ rows carry the new action's label, cost and value.
 
 - Response labels are immediate (on the contact or via its link). A payment-within-7-days label would value calls
   better.
+- The off-policy backtest estimate moves between identical runs (+$9.55 to +$9.79 net per contact over four runs
+  on 4 Oct; the cure model does not enter it). The committed report keeps the +$9.79 run, which a standalone
+  `off_policy()` call reproduced exactly. Pinning DuckDB to one thread in `models/backtest.py` would make it exact.
 - Done in v2: the cure model now trains on mid-case decision points. Decision points older than ~120 days are rare
   in the training window, while 10,000 of today's open cases are 121-365 days old.
 - The S-learner is observational: there is no randomised channel test in the data. A real deployment should run
