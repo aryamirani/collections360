@@ -192,6 +192,15 @@ Brief: `PLAN.md` §6 "Layer 4". Interface contract: `docs/handoff/glue.md` §6. 
 
 ## 9. Log (newest first)
 
+- **4 Oct (Naman's session, after the part 2 commits).** A verified multi-agent code review of Layer 4 part 2 found 8 defects. All are fixed, with regression tests:
+  - replay now honours its kill-switch mode;
+  - a supervisor decision releases only its own plan item;
+  - fairness results are shown to model risk only;
+  - the kill-switch never offers a hardship plan without hardship;
+  - 7,248 `offer_hardship_plan` incumbents now map;
+  - capacity-deferred items are never released;
+  - fallback rows carry the new action's cost.
+  The plan, backtest and fairness reports were regenerated (incumbent breaks a rule on 70.0% of today's book; off-policy +$10.40 net per contact). `make test`: 560 passed with all data. New targets: `make backtest`, `make fairness`, `make decisions` (train + nba + backtest + fairness). `/health` reports the kill-switch.
 - **4 Oct ~07:10.**
   - Data release republished: gold changed, identity unchanged. Run `make data-pull` for the new gold.
   - README now covers Layers 3 and 4 as built.
