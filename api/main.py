@@ -52,7 +52,17 @@ def health() -> dict[str, Any]:
         "data": services.data_status(),
         "layer2_available": _insight_answer() is not None,
         "layer4_available": nba_provider.decisioning_available(),
+        "layer4_killswitch": _killswitch_on(),
     }
+
+
+def _killswitch_on() -> bool | None:
+    """Layer 4 kill-switch state (None when Layer 4 is not installed)."""
+    try:
+        from decisioning.killswitch import state
+    except ImportError:
+        return None
+    return bool(state().get("enabled"))
 
 
 # --------------------------------------------------------------------------------------------- C360
@@ -117,7 +127,7 @@ def ask(req: AskRequest) -> dict[str, Any]:
 
 @app.get("/nba/{case_id}", response_model=NBAResponse)
 def nba(case_id: str) -> NBAResponse:
-    """TODO(Shardul): served by decisioning.nba.recommend(case_id) once it exists; placeholder until then."""
+    """Layer 4 recommendation (decisioning.nba.recommend); the glue placeholder only if Layer 4 is missing."""
     return nba_provider.get_nba(case_id, services.case_context(case_id))
 
 
