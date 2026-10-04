@@ -7,9 +7,12 @@ One row per note / call: source, source_id, case_id, crm_customer_id, golden_cus
 hardship_flag (= hardship_level 'clear'), hardship_level (none | possible | clear), hardship_reason,
 hardship_evidence_quote (an exact substring of the note / customer turn), stated_reason, ptp_amount, ptp_date,
 dispute_flag, dispute_type, complaint_flag, cease_request_flag, insolvency_flag, weak_promise_flag, refusal_flag,
-sentiment, extractor_version.
+sentiment, text_repaired, extractor_version.
 
-* Notes: matched on a same-length normalised copy (lower case, accents stripped, mojibake U+FFFD -> 'e') so a match
+* Accent repair first: notes whose accented letters were lost to U+FFFD in an encoding round-trip ("parl\ufffd",
+  "apr\ufffds") are repaired from the vocabulary of the clean notes (features/text_repair.py; `text_repaired` = True),
+  so the evidence quote of a repaired note is a substring of the repaired text.
+* Notes: matched on a same-length normalised copy (lower case, accents stripped, any remaining U+FFFD -> 'e') so a match
   span maps back to the original text and the evidence quote is an exact substring. Hardship needs a concrete cause
   stated by the customer ("position eliminated in May", "heures coupées à l'usine"); agent codes such as "refer to
   hardship team" or "cust vulnerable - financial hardship" are NOT hardship evidence (the public labels agree).
@@ -34,6 +37,7 @@ import pandas as pd
 
 from features import config
 from features.config import sql_str
+from features.text_repair import TextRepairer
 
 EXTRACTOR_VERSION = "text-rules-1.0"
 
@@ -408,10 +412,21 @@ OUT_COLUMNS = ["source", "source_id", "case_id", "crm_customer_id", "golden_cust
                "note_type", "hardship_flag", "hardship_level", "hardship_reason", "hardship_evidence_quote",
                "stated_reason", "ptp_amount", "ptp_date", "dispute_flag", "dispute_type", "complaint_flag",
                "cease_request_flag", "insolvency_flag", "weak_promise_flag", "refusal_flag", "sentiment",
-               "extractor_version"]
+               "text_repaired", "extractor_version"]
 
 
-def _batches_notes(con, limit: int | None, size: int = 100_000):
+def _notes_parquet() -> str:
+    return sql_str((config.SILVER / 'agent_notes.parquet').as_posix())
+
+
+def repairer(con) -> TextRepairer:
+    """Accent repair (features/text_repair.py) with the vocabulary of every clean agent note."""
+    return TextRepairer.from_notes(con, _notes_parquet())
+
+
+def _batches_notes(con, limit: int | None, size: int = 100_000, rep: TextRepairer | None = None,
+                   stats: dict | None = None):
+    """Notes in batches; accents lost to U+FFFD are repaired (text_repaired) before extraction."""
     lim = f" LIMIT {int(limit)}" if limit else ""
     cur = con.cursor()  # own cursor: the caller writes parts on `con` between batches
     cur.execute(f"""SELECT note_id, case_id, crm_customer_id, note_ts, note_language, note_type, note_text
@@ -422,9 +437,17 @@ def _batches_notes(con, limit: int | None, size: int = 100_000):
             break
         out = []
         for note_id, case_id, crm, ts, lang, ntype, txt in batch:
+            r = rep.repair(txt) if rep is not None else None
+            if r is not None and r.repaired:
+                txt = r.text
+                if stats is not None:
+                    for k in ("tokens", "from_vocabulary", "standalone", "unresolved"):
+                        stats[k] = stats.get(k, 0) + getattr(r, k)
+                    stats["notes"] = stats.get("notes", 0) + 1
             f = TextFacts() if ntype == "system_note" else extract_note(txt, ts.date() if ts else None)
             out.append({"source": "agent_note", "source_id": note_id, "case_id": case_id, "crm_customer_id": crm,
-                        "ts": ts, "language": lang, "note_type": ntype, **asdict(f)})
+                        "ts": ts, "language": lang, "note_type": ntype, "text_repaired": bool(r and r.repaired),
+                        **asdict(f)})
         yield out
 
 
@@ -438,7 +461,8 @@ def _rows_transcripts(con, limit: int | None) -> list[dict]:
         doc = _load_transcript(path) if path else None
         f = extract_transcript(doc) if doc else TextFacts()
         out.append({"source": "call_transcript", "source_id": str(tid), "case_id": case_id, "crm_customer_id": crm,
-                    "ts": ts, "language": lang, "note_type": "call_transcript", **asdict(f)})
+                    "ts": ts, "language": lang, "note_type": "call_transcript", "text_repaired": False,
+                    **asdict(f)})
     return out
 
 
@@ -468,7 +492,9 @@ def build(limit: int | None = None, verbose: bool = True) -> dict:
     parts.mkdir(parents=True, exist_ok=True)
     for old in parts.glob("*.parquet"):
         old.unlink()
-    for i, rows in enumerate(_batches_notes(con, limit), start=1):
+    repair_stats: dict = {}
+    rep = repairer(con)
+    for i, rows in enumerate(_batches_notes(con, limit, rep=rep, stats=repair_stats), start=1):
         _write_part(con, rows, parts / f"notes_{i:03d}.parquet")
         if verbose:
             print(f"[text] notes batch {i} ({time.time() - t0:.0f}s)")
@@ -505,8 +531,15 @@ def build(limit: int | None = None, verbose: bool = True) -> dict:
            "ptp": {r[0]: r[6] for r in summ}, "with_golden_id": {r[0]: r[7] for r in summ},
            "seconds": {"notes": round(t_notes, 1), "transcripts": round(t_tx, 1),
                        "total": round(time.time() - t0, 1)},
+           "text_repair": {"notes_repaired": repair_stats.get("notes", 0),
+                           "tokens_repaired": repair_stats.get("tokens", 0),
+                           "tokens_from_vocabulary": repair_stats.get("from_vocabulary", 0),
+                           "tokens_standalone_a": repair_stats.get("standalone", 0),
+                           "tokens_unresolved": repair_stats.get("unresolved", 0),
+                           "vocabulary_size": len(rep.vocab)},
            "extractor_version": EXTRACTOR_VERSION}
     if verbose:
+        print(f"[text] accent repair: {res['text_repair']}")
         print(f"[text] wrote {config.TEXT_INSIGHTS}: {res['rows']} in {res['seconds']['total']}s")
     res["eval"] = evaluate(verbose=verbose)
     return res
@@ -623,7 +656,9 @@ def evaluate(verbose: bool = True) -> dict:
     lab_notes = con.execute(f"""
         SELECT l.*, n.note_text, n.note_ts, CASE WHEN n.note_language = 'FR' THEN 'FR' ELSE 'EN' END AS _lang
         FROM read_csv({sql_str((config.LABELS / 'agent_notes_labels_public_500.csv').as_posix())}, all_varchar=true) l
-        JOIN read_parquet({sql_str((config.SILVER / 'agent_notes.parquet').as_posix())}) n USING (note_id)""").df()
+        JOIN read_parquet({_notes_parquet()}) n USING (note_id)""").df()
+    rep = repairer(con)
+    lab_notes["note_text"] = [rep.repair(t).text for t in lab_notes["note_text"]]  # same preprocessing as build
     lab_tx = con.execute(f"""
         SELECT l.*, c.file_path, CASE WHEN c.language LIKE 'fr%' THEN 'FR' ELSE 'EN' END AS _lang
         FROM read_csv({sql_str((config.LABELS / 'call_transcripts_labels_public_500.csv').as_posix())},
