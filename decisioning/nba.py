@@ -240,13 +240,21 @@ INCUMBENT_ACTION = {"call_evening": "call_evening", "call_daytime": "call_daytim
                     "outbound_call": "call_daytime", "agent_call": "call_daytime"}
 
 
+def incumbent_action_key(value: Any) -> str | None:
+    """The incumbent engine's recommendation as one of our action keys (identity for keys we already use)."""
+    v = str(value or "")
+    return INCUMBENT_ACTION.get(v) or (v if v in ACTIONS else None)
+
+
 def incumbent_scores(ctx: dict, allowed: list[AllowedAction]) -> list[ScoredAction]:
     """Kill-switch scorer: the incumbent engine's action when policy still allows it, else the rule baseline.
     The guardrail, the safeguard and the monotone cap still apply around it."""
     base = heuristic_scores(ctx, allowed)
-    inc = INCUMBENT_ACTION.get(str(ctx.get("incumbent_action") or ctx.get("nba_recommendation_last") or ""))
-    if not inc:
-        return base
+    inc = incumbent_action_key(ctx.get("incumbent_action") or ctx.get("nba_recommendation_last"))
+    spec = ACTIONS.get(inc) if inc else None
+    if spec is None or inc in ROUTE_ACTIONS or inc in AUTO_PICK_EXCLUDED \
+            or (spec.agent_skill == "hardship" and not ctx.get("_hardship_active")):
+        return base  # never auto-picked by the baseline either (e.g. a hardship plan without hardship)
     allowed_keys = {a.action: a for a in allowed}
     if inc in allowed_keys and inc not in [s.action for s in base]:
         a = allowed_keys[inc]
@@ -322,8 +330,8 @@ def decide(ctx: dict, now_local: datetime | None = None, text_insight: dict | No
 
     spec = ACTIONS[chosen.action]
     levels, why = [], []
-    if chosen.action == "offer_hardship_plan":
-        levels.append(sg.approval)
+    if chosen.action == "offer_hardship_plan":  # the programme's approver, never below the action's own level
+        levels += [sg.approval, spec.approval if not sg.active else "none"]
         why.append(sg.approval_reason or "hardship plan")
     elif spec.approval != "none":
         levels.append(spec.approval)
