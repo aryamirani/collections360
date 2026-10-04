@@ -159,7 +159,9 @@ with tab_fair:
 
     fair_p = models_dir() / "fairness.json"
     st.markdown("**Fairness** (offline, model risk view, aggregates only; `docs/fairness_report.md`)")
-    if fair_p.exists():
+    if ctx["role"] != "model_risk":  # protected-group results are for model risk only (governance/roles.yaml)
+        st.caption("Results by protected group are shown to the model risk role only.")
+    elif fair_p.exists():
         fr = json.loads(fair_p.read_text())["decisions"]
         if fr.get("available"):
             st.dataframe(pd.DataFrame([{"attribute": a["label"], **a["gaps"]} for a in fr["attributes"].values()
