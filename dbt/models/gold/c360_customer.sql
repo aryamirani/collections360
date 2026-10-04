@@ -9,6 +9,9 @@
 --     contact_restrictions = union of every restriction flag on any linked record; any cease / deceased forces
 --     every contact consent to false.
 --   * Money / DPD: accounts present at the snapshot (snapshot_date = as_of_date), summed / maxed per person.
+-- DQ repairs (register: dq/extended_checks.py; macros: dbt/macros/dq_repairs.sql): legacy province codes -> ISO,
+-- email lower-cased and an invalid email nulled (email_invalid_flag; the guardrail's has_email is then false, so it
+-- is never used for contact), city in its most frequent spelling, postal code O/0 swaps repaired.
 -- Never carries protected attributes or proxies (age, gender, FSA, vulnerability, accessibility, ...): Q8.
 
 {%- set proper_case_full_name -%}
@@ -90,10 +93,14 @@ assembled as (
         end as phone_raw,
         coalesce(b.min_match_confidence < {{ thr }} and dc.phone_e164 is not null, false) as phone_from_delinquent_system,
         b.primary_phone_type,
-        coalesce(b.email, an.email) as email,
+        coalesce(b.email, an.email) as email_src,
         b.email_bounce_flag,
         coalesce(b.postal_code, an.postal_code) as postal_raw,
-        coalesce(b.province_code, act.case_province_code) as province_code,
+        coalesce(b.province_code, {{ province_iso('act.case_province_code') }}) as province_code,
+        b.province_code_src,
+        b.city,
+        b.city_src,
+        coalesce(b.postal_from_repaired_raw, false) as postal_from_repaired_raw,
         b.time_zone,
         b.permitted_call_start_local,
         b.permitted_call_end_local,
@@ -198,6 +205,7 @@ validated as (
         phone_raw is not null and not regexp_full_match(phone_raw, '\+1[0-9]{10}') as q6_phone,
         postal_raw is not null and not regexp_full_match(postal_raw, '[A-Z][0-9][A-Z] [0-9][A-Z][0-9]') as q6_postal,
         dob_raw is not null and date_diff('year', dob_raw, {{ as_of }}) not between 18 and 110 as q6_dob,
+        email_src is not null and not {{ email_valid('email_src') }} as email_invalid,
         -- Q7 bureau range
         bureau_risk_score_raw is not null and bureau_risk_score_raw not between 300 and 900 as q7_bureau,
         r_cease or r_deceased as no_contact
@@ -219,10 +227,12 @@ select
     case when q6_dob then null else dob_raw end as date_of_birth,
     case when q6_phone then null else phone_raw end as primary_phone_e164,
     primary_phone_type,
-    email,
+    {{ email_clean('email_src') }} as email,
+    email_invalid as email_invalid_flag,
     email_bounce_flag,
     case when q6_postal then null else postal_raw end as postal_code,
     province_code,
+    city,
     time_zone,
     permitted_call_start_local,
     permitted_call_end_local,
@@ -300,6 +310,9 @@ select
         struct_pack(k := 'email', v := struct_pack(
             source_table := 'customers', source_column := 'email', source_key := email_crm_customer_id,
             source_extract_ts := email_extract_ts)),
+        struct_pack(k := 'city', v := struct_pack(
+            source_table := 'customers', source_column := 'city (most frequent spelling of the same name)',
+            source_key := case when city is not null then survivor_crm_customer_id end, source_extract_ts := crm_extract_ts)),
         struct_pack(k := 'consents', v := struct_pack(
             source_table := 'customers', source_column := 'consent_* (most restrictive across linked CRM records)',
             source_key := array_to_string(crm_customer_ids, ','), source_extract_ts := crm_extract_ts)),
@@ -317,7 +330,7 @@ select
             source_extract_ts := file_received_ts))
     ], x -> x.v.source_key is not null)) as field_lineage,
     case
-        when q6_phone or q6_postal or q6_dob or q7_bureau or match_status = 'pending_review'
+        when q6_phone or q6_postal or q6_dob or q7_bureau or email_invalid or match_status = 'pending_review'
              or coalesce(national_id_conflict, false) or coalesce(any_bucket_mismatch, false)
             then 'warn'
         else 'pass'
@@ -328,6 +341,10 @@ select
         case when q6_postal then 'Q6_postal' end,
         case when q6_dob then 'Q6_dob' end,
         case when q7_bureau then 'Q7_bureau_range' end,
+        case when email_invalid then 'email_invalid' end,
+        case when province_code_src is not null and province_code_src <> province_code then 'province_legacy_code_mapped' end,
+        case when postal_from_repaired_raw then 'postal_O0_repaired' end,
+        case when city_src is not null and city_src <> city then 'city_spelling_canonicalised' end,
         case when match_status = 'pending_review' then 'identity_pending_review' end,
         case when coalesce(national_id_conflict, false) then 'identity_national_id_conflict' end,
         case when survivor_crm_customer_id is null then 'no_crm_record' end,

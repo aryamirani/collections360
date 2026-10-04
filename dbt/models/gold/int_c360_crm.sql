@@ -1,4 +1,6 @@
--- CRM survivorship part of c360_customer: survivor record, verified email, most-restrictive consents
+-- CRM survivorship part of c360_customer: survivor record, verified email, most-restrictive consents.
+-- DQ repairs (dbt/macros/dq_repairs.sql; register: dq/extended_checks.py): a valid email beats an invalid one,
+-- the postal code falls back to the O/0-repaired raw value, and city takes the most frequent spelling per key.
 {{ config(materialized='table') }}
 {%- set as_of = c360_snapshot_date() %}
 with xw as (
@@ -9,7 +11,8 @@ crm as (
         xw.golden_customer_id,
         c.crm_customer_id, c.is_deleted, c.last_profile_update_ts, c.record_created_ts, c.extract_ts,
         c.first_name, c.middle_name, c.last_name, c.date_of_birth, c.primary_phone_e164, c.primary_phone_type,
-        c.email, c.email_verified_flag, c.email_bounce_flag, c.postal_code, c.province_code, c.time_zone,
+        c.email, c.email_verified_flag, c.email_bounce_flag, c.postal_code, c.postal_code_raw, c.province_code, c.city,
+        c.time_zone,
         c.permitted_call_start_local, c.permitted_call_end_local, c.sunday_contact_permitted, c.preferred_language,
         c.preferred_channel, c.preferred_contact_window_start, c.preferred_contact_window_end,
         c.consent_call, c.consent_call_mobile, c.consent_autodialer, c.consent_sms, c.consent_email, c.consent_push,
@@ -33,9 +36,16 @@ email_pick as (
     where email is not null
     qualify row_number() over (
         partition by golden_customer_id
-        order by coalesce(email_verified_flag, false) desc, coalesce(is_deleted, false),
+        order by {{ email_valid('email') }} desc, coalesce(email_verified_flag, false) desc, coalesce(is_deleted, false),
                  last_profile_update_ts desc nulls last, crm_customer_id
     ) = 1
+),
+-- city spelling variants (Montreal / Montréal, St Johns / St. John's): the most frequent spelling per key wins
+city_canon as (
+    select k, arg_max(city, n) as city
+    from (select city, {{ city_key('city') }} as k, count(*) as n
+          from {{ ref('customers') }} where city is not null group by all)
+    group by k
 ),
 crm_agg as (
     select
@@ -61,11 +71,15 @@ crm_agg as (
     group by 1
 )
 select s.golden_customer_id, s.crm_customer_id as survivor_crm_customer_id, s.extract_ts as crm_extract_ts,
-    s.first_name, s.middle_name, s.last_name, s.date_of_birth, s.primary_phone_e164, s.primary_phone_type, s.postal_code,
-    s.province_code, s.time_zone, s.permitted_call_start_local, s.permitted_call_end_local, s.sunday_contact_permitted,
+    s.first_name, s.middle_name, s.last_name, s.date_of_birth, s.primary_phone_e164, s.primary_phone_type,
+    coalesce(s.postal_code, {{ postal_repair('s.postal_code_raw') }}) as postal_code,
+    s.postal_code is null and {{ postal_repair('s.postal_code_raw') }} is not null as postal_from_repaired_raw,
+    s.province_code as province_code_src, {{ province_iso('s.province_code') }} as province_code,
+    cc.city, s.city as city_src, s.time_zone, s.permitted_call_start_local, s.permitted_call_end_local, s.sunday_contact_permitted,
     s.preferred_language, s.preferred_channel, s.preferred_contact_window_start, s.preferred_contact_window_end,
     ep.email, ep.email_bounce_flag, ep.crm_customer_id as email_crm_customer_id, ep.extract_ts as email_extract_ts,
     ca.* exclude (golden_customer_id)
 from survivor s
 left join email_pick ep using (golden_customer_id)
+left join city_canon cc on cc.k = {{ city_key('s.city') }}
 left join crm_agg ca using (golden_customer_id)

@@ -1,5 +1,9 @@
 -- One row per collections case with the customer's golden id and the key case state.
 -- Customer link: case coll_customer_ref -> crosswalk (crm/collections); fallback: primary account -> account_crosswalk.
+-- Charge-off date (register: dq/extended_checks.py): when chargeoff_flag is set but chargeoff_date is missing,
+-- chargeoff_date_imputed = the first month-end at which account_monthly_snapshot marks the primary account
+-- write_off_flag, only when an earlier non-written-off month-end exists (the transition is observed; every known
+-- charge-off date falls in that window). Written off before the snapshot history starts -> left null.
 -- Protected attributes / proxies of collections_cases (vulnerable_customer_flag, hardship_reason, escalation_reason) are excluded.
 {{ config(location=gold_location('case_360')) }}
 
@@ -13,6 +17,23 @@ km as (
 
 acct as (
     select account_id, golden_customer_id from {{ source('identity', 'account_crosswalk') }}
+),
+
+-- write-off transition per account from the monthly snapshots (only accounts of charged-off cases with no date)
+wo_first as (
+    select s.account_id, min(s.month_end_date) as first_wo_month_end
+    from {{ ref('account_monthly_snapshot') }} s
+    join cases c on c.primary_account_id = s.account_id and c.chargeoff_flag and c.chargeoff_date is null
+    where s.write_off_flag
+    group by 1
+),
+
+wo as (
+    select w.account_id, w.first_wo_month_end, max(s.month_end_date) as last_pre_wo_month_end
+    from wo_first w
+    join {{ ref('account_monthly_snapshot') }} s
+      on s.account_id = w.account_id and s.month_end_date < w.first_wo_month_end and not coalesce(s.write_off_flag, false)
+    group by 1, 2
 ),
 
 gs as (
@@ -91,6 +112,14 @@ select
     c.deceased_hold_flag,
     c.legal_referral_flag,
     c.chargeoff_flag,
+    c.chargeoff_date,
+    coalesce(c.chargeoff_flag, false) and c.chargeoff_date is null as chargeoff_date_missing_flag,
+    case when c.chargeoff_flag and c.chargeoff_date is null then wo.first_wo_month_end end as chargeoff_date_imputed,
+    case when c.chargeoff_flag and c.chargeoff_date is null and wo.first_wo_month_end is not null
+         then 'account_monthly_snapshot: first month_end_date with write_off_flag for primary_account_id ' ||
+              c.primary_account_id || ' (charge-off between ' || wo.last_pre_wo_month_end::varchar || ' and ' ||
+              wo.first_wo_month_end::varchar || ')'
+    end as chargeoff_date_imputed_lineage,
     c.province_code,
     c.contact_rule_set,
     c.contact_cap_7d,
@@ -108,4 +137,5 @@ select
 from cases c
 left join km on km.crm_customer_id = c.coll_customer_ref
 left join acct a on a.account_id = c.primary_account_id
+left join wo on wo.account_id = c.primary_account_id
 left join gs on gs.golden_customer_id = coalesce(km.golden_customer_id, a.golden_customer_id)

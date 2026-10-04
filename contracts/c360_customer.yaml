@@ -8,7 +8,7 @@
 # effective_date, owner, section_ids, confidentiality, related_table), filled with our Round 1 design (page 6,
 # draft v0.1) and mapped to the real release columns. Sections:
 #   §1 owner, consumers, grain, refresh, retention, versioning, sources        (DC-COLL-001 §1 "Owner. Refresh.")
-#   §2 schema and quality rules Q1-Q10                                        (DC-COLL-001 §2 "Quality rules")
+#   §2 schema and quality rules Q1-Q12                                        (DC-COLL-001 §2 "Quality rules")
 #   §3 allowed and prohibited uses, access, support and change               (DC-COLL-001 §3 "Allowed uses / Not allowed")
 #
 # Machine-checked: tests/test_governance.py (no protected attribute or proxy, Q8) and `make contract-check`
@@ -240,8 +240,17 @@ schema:
       decision_allowed: 'no'
       identity_resolution: true
       sources: [customers.email]
-      survivorship: most recent verified (email_verified_flag) CRM record
-      definition: Servicing email.
+      survivorship: most recent verified (email_verified_flag) CRM record; a valid address beats an invalid one
+      definition: >-
+        Servicing email, lower-cased. An invalid address (no '@', or not local@domain.tld) is null here and
+        email_invalid_flag is true, so it is never used for contact (the guardrail's has_email is false).
+    - name: email_invalid_flag
+      type: boolean
+      nullable: false
+      sensitivity: none
+      decision_allowed: 'no'
+      sources: [customers.email]
+      definition: The survived source email failed validation and was nulled (DQ register, dq/extended_checks.py).
     - name: email_bounce_flag
       type: boolean
       nullable: true
@@ -265,7 +274,20 @@ schema:
       sensitivity: Quasi-identifier
       decision_allowed: 'yes'
       sources: [customers.province_code, collections_cases.province_code]
-      definition: Province/territory. Drives provincial contact rules (guardrail input only).
+      definition: >-
+        Province/territory as an ISO 3166-2:CA code. Legacy CRM codes ('Ont.', 'B.C.', 'Alta.', 'Quebec', 'PQ',
+        'Man.', 'N.S.') are mapped (dq_issues province_legacy_code_mapped). Drives provincial contact rules
+        (guardrail input only).
+    - name: city
+      type: string
+      nullable: true
+      sensitivity: Quasi-identifier
+      decision_allowed: 'no'
+      sources: [customers.city]
+      survivorship: survivor CRM record
+      definition: >-
+        City for servicing and letters, in its most frequent spelling across CRM (Montreal -> Montréal,
+        St Johns -> St. John's; key = letters only, accents removed, lower case). Never a model feature.
 
     # -- guardrail inputs -------------------------------------------------------------------------
     - name: time_zone
@@ -786,6 +808,26 @@ quality_rules:
       OR (hardship_source IS NOT NULL AND hardship_source NOT IN ('agent_coded','customer_form','model','llm_flag','text_note','text_call'))
     threshold: 100%
     action: quarantine row
+    severity: medium
+    enforced_by: [contracts/validate.py]
+  - id: Q11
+    name: Province code list
+    check: province_code is an ISO 3166-2:CA code (legacy codes mapped in the build)
+    sql: >-
+      SELECT count(*) FROM {table} WHERE province_code IS NOT NULL
+      AND province_code NOT IN ('AB','BC','MB','NB','NL','NS','NT','NU','ON','PE','QC','SK','YT')
+    threshold: 100%
+    action: map or null and flag (dq_issues province_legacy_code_mapped)
+    severity: medium
+    enforced_by: [contracts/validate.py]
+  - id: Q12
+    name: Email validity
+    check: email is null or a lower-case local@domain.tld address; an invalid source email is nulled and flagged
+    sql: >-
+      SELECT count(*) FROM {table} WHERE (email IS NOT NULL AND (email <> lower(email)
+      OR NOT regexp_full_match(email, '[^@\s]+@[^@\s]+\.[^@\s]+'))) OR (email_invalid_flag AND email IS NOT NULL)
+    threshold: 100%
+    action: null and flag (email_invalid_flag, dq_issues email_invalid)
     severity: medium
     enforced_by: [contracts/validate.py]
 
