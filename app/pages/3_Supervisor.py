@@ -1,4 +1,4 @@
-"""Supervisor: approve hardship plans, settlements, legal referrals and stop-contact decisions."""
+"""Supervisor: approve specialist-level hardship programmes, settlements, legal referrals and stop-contact decisions."""
 
 from __future__ import annotations
 
@@ -14,8 +14,9 @@ import streamlit as st
 from api import decision_log, nba_provider, services
 from api.schemas import DecisionCreate
 
-ctx = common.page("Supervisor approvals", "Hardship plans, settlements, legal referrals and stop-contact need a "
-                  "supervisor before they reach the customer.", allowed_roles=("supervisor",))
+ctx = common.page("Supervisor approvals", "Hardship programmes approved at specialist level, settlements, legal "
+                  "referrals and stop-contact need a supervisor before they reach the customer.",
+                  allowed_roles=("supervisor",))
 role = ctx["role"]
 
 with st.spinner("Loading the queue ..."):
