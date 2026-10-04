@@ -81,14 +81,15 @@ def approval_state(team_id: str, as_of: date = AS_OF_DATE) -> dict:
             "reason": last.get("reason")}
 
 
-def _supervisor_decided(case_ids: set[str]) -> dict[str, str]:
+def _supervisor_decided(case_ids: set[str]) -> dict[tuple[str, str], str]:
+    """Latest supervisor decision per (case_id, subject_type): the same key as the supervisor queue."""
     from api import decision_log
 
-    out: dict[str, str] = {}
-    for r in decision_log.read(stage="supervisor", limit=None):  # newest first: keep the latest per case
-        cid = r.get("case_id")
-        if cid in case_ids and cid not in out:
-            out[cid] = r["decision"]
+    out: dict[tuple[str, str], str] = {}
+    for r in decision_log.read(stage="supervisor", limit=None):  # newest first: keep the latest per item
+        key = (r.get("case_id"), r.get("subject_type"))
+        if key[0] in case_ids and key not in out:
+            out[key] = r["decision"]
     return out
 
 
@@ -102,7 +103,9 @@ def team_plan(team_id: str, as_of: date = AS_OF_DATE) -> pd.DataFrame:
 
     def status(r) -> str:
         if r["review_status"] == "awaiting_supervisor":
-            d = sup.get(r["case_id"])
+            from decisioning.review import approval_type
+
+            d = sup.get((r["case_id"], approval_type(r["planned_action"], bool(r.get("hardship_safeguard")))))
             return {"accept": "supervisor_approved", "modify": "supervisor_approved_with_changes",
                     "reject": "supervisor_declined"}.get(d, "awaiting_supervisor")
         if r["review_status"] == "pending_team_lead" or r["planned_channel"] in MESSAGE_CHANNELS:
