@@ -220,7 +220,7 @@ def make_context(**overrides: Any) -> dict[str, Any]:
 
 # ------------------------------------------------------------------------------------------- real context
 
-_CASE_COLS = """case_id, golden_customer_id, is_open, case_status, queue, current_dpd,
+_CASE_COLS = """case_id, golden_customer_id, is_open, case_status, case_open_date, queue, current_dpd,
     coalesce(current_bucket_recomputed, current_bucket) AS current_bucket, primary_product, primary_account_id,
     province_code, contact_rule_set, language_of_service, strategy_code, test_cell, current_treatment,
     total_overdue, total_exposure, days_in_collections, contact_attempts_total, rpc_count, last_contact_ts,

@@ -292,6 +292,13 @@ def current_meta(name: str) -> dict | None:
     return json.loads((p / "meta.json").read_text()) if p else None
 
 
+def current_meta_version(name: str, version: str | None) -> dict | None:
+    from models.registry import model_path
+
+    p = model_path(name, version) if version else None
+    return json.loads((p / "meta.json").read_text()) if p else None
+
+
 def response_section(r: dict) -> list[str]:
     """Model card section for the action-response model (models/response.py)."""
     m = r["metrics"]

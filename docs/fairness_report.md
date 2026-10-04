@@ -107,19 +107,19 @@ Hardship-safeguard shares differ by design wherever financial hardship is more c
 
 | attribute | group | n | AUC | mean predicted | observed |
 |---|---|---:|---:|---:|---:|
-| gender | F | 28,315 | 0.8941 | 0.276 | 0.252 |
-| gender | M | 28,728 | 0.8976 | 0.274 | 0.253 |
-| gender | U | 570 | 0.9077 | 0.285 | 0.267 |
-| gender | X | 548 | 0.895 | 0.264 | 0.234 |
-| gender | nan | 593 | 0.9131 | 0.275 | 0.243 |
-| age band (proxy) | 18-24 | 11,768 | 0.8835 | 0.297 | 0.278 |
-| age band (proxy) | 25-34 | 14,643 | 0.9051 | 0.255 | 0.218 |
-| age band (proxy) | 35-44 | 13,159 | 0.8994 | 0.257 | 0.220 |
-| age band (proxy) | 45-54 | 10,571 | 0.8992 | 0.268 | 0.234 |
-| age band (proxy) | 55-64 | 4,961 | 0.8839 | 0.317 | 0.344 |
-| age band (proxy) | 65+ | 3,352 | 0.885 | 0.318 | 0.357 |
-| age band (proxy) | nan | 300 | 0.8921 | 0.293 | 0.307 |
-| newcomer | False | 52,435 | 0.8987 | 0.270 | 0.245 |
-| newcomer | True | 6,319 | 0.8721 | 0.322 | 0.318 |
-| vulnerability | False | 51,411 | 0.891 | 0.288 | 0.273 |
-| vulnerability | True | 7,343 | 0.9197 | 0.187 | 0.106 |
+| gender | F | 28,315 | 0.9107 | 0.254 | 0.252 |
+| gender | M | 28,728 | 0.9149 | 0.252 | 0.253 |
+| gender | U | 570 | 0.9218 | 0.260 | 0.267 |
+| gender | X | 548 | 0.9021 | 0.248 | 0.234 |
+| gender | nan | 593 | 0.9172 | 0.253 | 0.243 |
+| age band (proxy) | 18-24 | 11,768 | 0.8999 | 0.280 | 0.278 |
+| age band (proxy) | 25-34 | 14,643 | 0.922 | 0.230 | 0.218 |
+| age band (proxy) | 35-44 | 13,159 | 0.9147 | 0.232 | 0.220 |
+| age band (proxy) | 45-54 | 10,571 | 0.9182 | 0.242 | 0.234 |
+| age band (proxy) | 55-64 | 4,961 | 0.9 | 0.302 | 0.344 |
+| age band (proxy) | 65+ | 3,352 | 0.9026 | 0.303 | 0.357 |
+| age band (proxy) | nan | 300 | 0.9055 | 0.276 | 0.307 |
+| newcomer | False | 52,435 | 0.9154 | 0.247 | 0.245 |
+| newcomer | True | 6,319 | 0.8886 | 0.305 | 0.318 |
+| vulnerability | False | 51,411 | 0.9065 | 0.268 | 0.273 |
+| vulnerability | True | 7,343 | 0.9435 | 0.147 | 0.106 |

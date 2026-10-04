@@ -55,6 +55,8 @@ class Model:
         cols: dict[str, object] = {}
         for f in self.features:
             vals = [r.get(f) for r in rows]
+            if f in DERIVED:  # computed from the row when the feature store does not carry it (online rows)
+                vals = [DERIVED[f](r) if v is None or _isnan(v) else v for v, r in zip(vals, rows, strict=True)]
             if f in self.categories:
                 known = set(self.categories[f])
                 cols[f] = pd.Categorical([str(v) if v is not None and not _isnan(v) and str(v) in known else None
@@ -79,6 +81,23 @@ class Model:
         """TreeSHAP contributions in log-odds per feature (+ 'bias'); rows sum to the raw log-odds."""
         c = np.asarray(self.booster.predict(self.frame(rows), pred_contrib=True), dtype=float)
         return pd.DataFrame(c, columns=[*self.features, "bias"])
+
+
+def _days_since_open(r: dict) -> float | None:
+    """Case age at the decision date: as_of_date - case_open_date (both known at the decision; point-in-time)."""
+    a, o = r.get("as_of_date"), r.get("case_open_date")
+    if a is None or o is None:
+        return None
+    try:
+        days = (pd.Timestamp(str(a)[:10]) - pd.Timestamp(str(o)[:10])).days
+    except (TypeError, ValueError):
+        return None
+    return None if pd.isna(days) else float(days)
+
+
+# Model features that are not Layer 3 registry columns, derived from the decision row (cure model v2,
+# models/train_v2.py). A model that does not list them never computes them.
+DERIVED = {"days_since_open": _days_since_open}
 
 
 def _isnan(v) -> bool:

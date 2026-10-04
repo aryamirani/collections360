@@ -25,6 +25,7 @@ TEMPLATES: dict[str, tuple[str, str]] = {
     "case_open_reason": ("Case opened because of: {v}", "cat"),
     "case_dpd_asof": ("{v} days past due now", "n"),
     "case_overdue_asof": ("{v} overdue now", "money"),
+    "days_since_open": ("Case open for {v} days", "n"),
     "prior_cases_total": ("{v} earlier collections case(s)", "n"),
     "prior_cases_365d": ("{v} earlier collections case(s) in the last year", "n"),
     "prior_cases_cured": ("Cured {v} earlier collections case(s)", "n"),

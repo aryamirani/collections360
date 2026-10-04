@@ -35,3 +35,4 @@ CIBC Hackathon Build Phase - Instructions.pdf
 dbt/.user.yml
 submission/*.cards.jsonl
 dist/
+backups/

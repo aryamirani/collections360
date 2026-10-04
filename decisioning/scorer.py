@@ -122,9 +122,22 @@ def p_response(ctx: dict, rows: list[tuple[str, int]]) -> np.ndarray:
     return resp.predict([{**feats, "action": a, "weekend": w} for a, w in rows])
 
 
+def cure_row(ctx: dict) -> dict:
+    """The cure model's input: the online-store row plus the case age at as_of (`days_since_open`, used by the
+    multi-decision-point model v2; a model that does not list it ignores it)."""
+    from models.registry import DERIVED
+
+    feats = ctx.get("_features") or {}
+    if not feats:
+        return {}
+    row = {**feats, "case_open_date": ctx.get("case_open_date")}
+    row["days_since_open"] = DERIVED["days_since_open"](row)
+    return row
+
+
 def p_cure(ctx: dict) -> float | None:
     _, cure = _models()
-    feats = ctx.get("_features")
+    feats = cure_row(ctx)
     if cure is None or not feats:
         return None
     return float(cure.predict(feats)[0])
@@ -205,6 +218,7 @@ def shap_reasons_for(ctx: dict, action: str, window, k: int = 3) -> list[ReasonC
     if ma is None:  # not a modelled contact (wait, letter): explain the case with the cure model instead
         if cure is None:
             return []
+        feats = cure_row(ctx)
         c = cure.contributions(feats).iloc[0].to_dict()
     else:
         c = resp.contributions({**feats, "action": ma, "weekend": weekend(ctx, window)}).iloc[0].to_dict()
@@ -215,7 +229,10 @@ def shap_reasons_for(ctx: dict, action: str, window, k: int = 3) -> list[ReasonC
 def scores_for(ctx: dict, chosen, scored: list) -> dict[str, float]:
     out: dict[str, float] = {}
     days = _num(ctx.get("days_in_collections"), None)
-    pc = p_cure(ctx) if days is not None and days <= 30 else None  # the label is a cure within 30 days of open
+    _, cure = _models()
+    mid_case = bool(cure is not None and cure.meta.get("decision_points") == "multi")  # v2: trained mid-case too
+    # v1's label is a cure within 30 days of OPEN, so it is shown only on young cases; v2 predicts from any as_of
+    pc = p_cure(ctx) if mid_case or (days is not None and days <= 30) else None
     if pc is not None:
         out["p_cure_30d"] = round(pc, 4)
     if chosen.p_success is not None:

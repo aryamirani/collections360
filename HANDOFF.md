@@ -202,6 +202,11 @@ Brief: `PLAN.md` §6 "Layer 4". Interface contract: `docs/handoff/glue.md` §6. 
 
 ## 9. Log (newest first)
 
+- **4 Oct ~18:35: Layer 4 cure model v2 (branch `l4-model-v2`; main changes only if merged).**
+  - The cure model now trains on mid-case decision points (case open and every ~30 days while open; label = cured within 30 days of that date) plus `days_since_open`, the way production scores open cases.
+  - Fair evaluation (every case open on 2026-08-28, features via `compute_for`): AUC 0.9531 / Brier 0.0557 vs v1 0.9186 / 0.0720; also better at 08-16 and 07-29 and in every case-age band. Details in `docs/model_card.md`.
+  - `data/models/cure_30d/current.json` points at `cure_30d-v2-lgbm-575342ef35`. Revert = point it back at `cure_30d-lgbm-c7a8f5c1d8` (still on disk).
+
 - **4 Oct ~15:40 (Arya's session): final state before the 19:00 run.**
   - DQ repairs flow into gold, features and models: 101 DQ checks, contract Q1–Q12, 111 features, retrained models (test AUC 0.896).
   - Backtest: 70.0% of incumbent recommendations break a rule; +$9.79 net per contact off-policy. Fairness: age band, marital status and vulnerability flagged for review.

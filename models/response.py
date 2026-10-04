@@ -173,10 +173,16 @@ def train(sample: int = DEFAULT_SAMPLE, df: pd.DataFrame | None = None, make_cur
     (out / "meta.json").write_text(json.dumps(meta, indent=2, default=str))
     if make_current:
         (models_dir() / NAME / "current.json").write_text(json.dumps({"version": version}, indent=2))
-        from models.train import MODEL_CARD, current_meta, write_model_card
+        from models.train import MODEL_CARD, current_meta, current_meta_version, write_model_card
 
         cure = current_meta("cure_30d")
-        if cure:
+        if cure and cure.get("model_generation") == 2:  # cure model v2 renders its own card (models/train_v2.py)
+            from models import train_v2
+
+            v1_meta = current_meta_version("cure_30d", cure.get("compared_with"))
+            if v1_meta:
+                train_v2.write_card(cure, v1_meta, v2_current=True)
+        elif cure:
             write_model_card(cure, MODEL_CARD, response_meta=meta)
     clear_cache()
     if verbose:
