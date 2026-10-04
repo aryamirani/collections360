@@ -100,8 +100,16 @@ Next Best Action: what to do, which channel, when, and why. Notes: `docs/handoff
 - **Hardship safeguard:** 7 rules. Financial hardship limits a case to supportive actions, checks hardship-programme eligibility, routes to a specialist and requires approval. A property test over 2,695 counterfactual pairs found **0 cases where hardship raised pressure**.
 - **Models:** calibrated LightGBM P(cure within 30 days) on 101 features (AUC 0.80 valid; 0.89 test, inflated by still-open cases; 0.53 on test cases already closed). An action-response model ranks the allowed actions by expected recovery net of channel cost. Every decision gets three plain-English reasons from TreeSHAP. There is no LLM on the decision path.
 - **Human review:** agents accept, modify or reject with a reason. The nightly plan for all 96,000 open cases (`make nba`) is allocated under channel and agent capacity, and automated messages are held until a team lead approves. Supervisors approve hardship plans, settlements, legal and stop-contact. Every decision is logged and can be replayed (40/40 identical). A kill-switch reverts to the incumbent strategy.
-- **Backtest on today's book (96,000 open cases):** 71.6% of the incumbent's recommendations would break a contact rule or the hardship safeguard, against 0 for Collections360. Mean pressure falls from 2.46 to 0.70 (2.58 to 0.45 on hardship cases), and contact cost today from $118k to $78k. **No cure-rate lift can be claimed yet:** the randomised strategy cells cure at statistically similar rates. That is what a live randomised trial (design §Business value) would measure.
-- **Fairness (offline, model risk only):** pressure gaps and disparate-impact ratios by protected group, compared with the incumbent. Marital status and vulnerability are flagged for review; the gaps come from the hardship safeguard lowering pressure.
+- **Backtest on today's book (96,000 open cases):**
+  - 70.0% of the incumbent's recommendations would break a contact rule or the hardship safeguard, against 0 for Collections360.
+  - Mean pressure falls from 2.35 to 0.70 (2.44 to 0.45 on hardship cases), and contact cost today from $136k to $78k.
+- **Off-policy on 128,757 historical contacts** (randomly assigned cases, after the training window; doubly robust):
+  - response rate per contact rises from 11.9% to 13.1%;
+  - cost per contact falls from $1.48 to $0.55;
+  - expected recovery net of cost rises by **$10.40 per contact**.
+  - The incumbent chose channels by rules, so this rests on the response and propensity models.
+- **No cure-rate lift can be claimed yet:** the randomised strategy cells cure at statistically similar rates. That is what a live randomised trial (design §Business value) would measure.
+- **Fairness (offline, model risk only):** pressure gaps and disparate-impact ratios by protected group, compared with the incumbent. Marital status and vulnerability are flagged for review. Vulnerable customers get *less* high pressure, because the hardship safeguard applies more often (71% vs 48%). The marital-status gap ('undisclosed' 0.75% vs 'widowed' 1.43% high pressure, similar hardship shares) rests on small counts and is left for model risk to review.
 
 ## Repo map
 

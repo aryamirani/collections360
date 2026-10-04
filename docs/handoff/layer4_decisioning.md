@@ -292,7 +292,8 @@ daytime call 1.
   plus SMS / email / push / letter) and `agent_shifts` (each team's call and evening-slot capacity).
 - When a case's slot is full, the allocator tries another call band inside the customer's permitted window, then
   the case's next allowed action, then defers it.
-- Result: planned 30,849, other slot 21,076, fallback 25, deferred 667, routed 19,350, no contact (wait) 24,033.
+- Result: planned 30,849, other slot 21,076, fallback 25, deferred 667 (status `deferred`, never released), routed
+  19,350, no contact (wait) 24,033.
 - Each row also records whether the incumbent's recommendation is allowed today (used by the backtest).
 
 **Human review:**
@@ -300,8 +301,8 @@ daytime call 1.
   confirmation, stay `held_until_team_lead` until the team lead accepts `PLAN-<team>-20260928` in the decision log.
   Sending the plan back keeps them held. Calls are `ready_for_agent`, and the agent accepts, modifies or rejects
   each one on the card.
-- **Supervisor** (`decisioning/review.py`): plan items with `requires_approval='supervisor'` (5,521 today: 2,926
-  hardship plans, 2,592 stop contacts) plus agent changes into settlement / legal / stop contact. Items already
+- **Supervisor** (`decisioning/review.py`): plan items with `requires_approval='supervisor'` (5,502 today, mostly
+  hardship plans and stop contacts) plus agent changes into settlement / legal / stop contact. Items already
   decided are removed. `approval_type` is always a valid decision-log `subject_type`.
 
 **Replay** (`decisioning/replay.py`):
@@ -320,12 +321,12 @@ Full reports: `docs/backtest_report.md`, `docs/fairness_report.md`, `docs/model_
 on historical cases, because the gold snapshot would leak the future.
 
 **A. Today's book (96,000 open cases):**
-- **63,583 (71.6%)** of the incumbent's current recommendations break a contact rule or the hardship safeguard
+- **67,177 (70.0%)** of the incumbent's current recommendations break a contact rule or the hardship safeguard
   today. The top rules: HS-RESTRICT-01 25,203; SMS consent 11,839; call consent 5,914; stay 5,859; representative
   4,387.
-- Mean pressure: incumbent 2.46, ours 0.70. On the 49,248 hardship cases: incumbent 2.58, ours 0.45.
+- Mean pressure: incumbent 2.35, ours 0.70. On the 49,248 hardship cases: incumbent 2.44, ours 0.45.
   27,014 hardship cases get more than supportive pressure from the incumbent; 0 from us.
-- Contact cost today: $118k (incumbent) against $78k (ours).
+- Contact cost today: $136k (incumbent) against $78k (ours).
 
 **B. Off-policy, historical contacts:**
 - 128,757 outbound contacts, 1 Jul to 20 Sep 2026, on randomly assigned cases, after the training window.
@@ -333,8 +334,8 @@ on historical cases, because the gold snapshot would leak the future.
   clipped at 0.05.
 - Response rate: 11.9% → 13.1% (**+1.2 pts**).
 - Cost per contact: $1.48 → $0.55.
-- Expected recovery per contact: $33.8 → $43.4.
-- **Net: +$10.47 per contact.**
+- Expected recovery per contact: $33.8 → $43.3.
+- **Net: +$10.40 per contact.**
 - The policy mix shifts toward digital: email 41%, SMS 37%, calls 23% (incumbent: calls 61%).
 
 **C. Strategy cells:** no cure-rate difference between cells, so we claim no cure lift; see section 9.
@@ -351,9 +352,15 @@ on historical cases, because the gold snapshot would leak the future.
 - Mean-pressure gaps are at most 0.1 on the 0-5 scale for every attribute.
 - Two flags for review:
   - Vulnerability: the vulnerable group gets less high pressure, 0.84% against 1.20%, because it carries more
-    financial hardship (71% vs 48% safeguard). Our pressure gap is 0.096, against 0.167 for the incumbent.
+    financial hardship (71% vs 48% safeguard). Our pressure gap is 0.096, against 0.12 for the incumbent.
   - Marital status: 'undisclosed' gets 0.75% high pressure, against 1.43% for 'widowed', with similar hardship
     shares. This is a small-count difference (p = 0.006) for model risk to review.
+
+**Code review (multi-agent, verified):** 8 defects found and fixed with regression tests. Replay honours its
+kill-switch mode; a supervisor decision releases only its own item; fairness results are shown to model risk only.
+The kill-switch never adds a hardship plan without hardship. Incumbent keys map by identity: 7,248
+`offer_hardship_plan` incumbents had been dropped from the backtest. Deferred items are never released. Fallback
+rows carry the new action's label, cost and value.
 
 ## 12. Gaps / next steps
 
