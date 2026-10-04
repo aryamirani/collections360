@@ -80,7 +80,8 @@ def check_governance(feats: list[str]) -> None:
         v, f = spec[name]
         assert f.decision_allowed == "yes", f"{name} is {f.decision_allowed}, not a decision feature"
         entries.append({"feature_name": name, "entity": v.entity, "family": v.family, "source": list(f.source),
-                        "decision_allowed": f.decision_allowed, "owner": v.owner})
+                        "decision_allowed": f.decision_allowed, "owner": v.owner,
+                        "comparison_only": list(f.comparison_only)})
     violations = check_feature_list(entries)
     assert not violations, "model features break governance rules:\n" + "\n".join(map(str, violations))
 
