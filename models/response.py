@@ -51,13 +51,13 @@ DEFAULT_SAMPLE = 400_000
 
 CONTACT_SQL = """
 SELECT e.contact_id, e.case_id, e.contact_ts_utc::DATE AS contact_date,
-       CASE WHEN e.channel = 'call' AND coalesce(e.contact_hour_local, 12) >= 17 THEN 'call_evening'
+       CASE WHEN e.channel = 'call' AND coalesce(e.contact_hour_local_corrected, 12) >= 17 THEN 'call_evening'
             WHEN e.channel = 'call' THEN 'call_daytime'
             WHEN e.channel = 'sms' AND e.payment_link_id IS NOT NULL THEN 'sms_payment_link'
             WHEN e.channel = 'sms' THEN 'sms_reminder'
             WHEN e.channel = 'email' THEN 'email_payment_link'
             WHEN e.channel = 'push' THEN 'push_reminder' END AS action,
-       (dayofweek(e.contact_ts_local) IN (0, 6))::INT AS weekend,
+       (dayofweek(e.contact_ts_local_corrected) IN (0, 6))::INT AS weekend,  -- customer-local (UTC -> customer_time_zone)
        (coalesce(e.ptp_made_flag, false) OR coalesce(e.payment_taken_flag, false)
         OR coalesce(e.link_payment_flag, false) OR coalesce(e.app_payment_after_contact_flag, false))::INT
            AS responded

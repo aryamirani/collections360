@@ -16,7 +16,7 @@
 # (bool_or over the person's CRM records) so the trace can name the exact flag.
 
 rule_set: collections_contact_guardrail
-rule_version: "2026.10.3"
+rule_version: "2026.10.4"
 owner: Compliance
 status: approved
 effective_from: "2026-09-01"
@@ -27,6 +27,9 @@ changelog:
     province_code has 'Ont.', 'PQ', 'Quebec', 'B.C.' ...); time zone falls back by normalised province."
   - "2026.10.3 (2026-10-04): GR-CEASE-REVIEW-01: Layer 3 text cease request (cease_requested_text) is a review flag:
     supervisor approval for any customer contact, never an automatic block."
+  - "2026.10.4 (2026-10-04): GR-DATA-EMAIL-01: an email address that failed validation in gold (email_invalid_flag,
+    DC-COLL-360 Q12) makes the email channel unreachable, whatever the consent. Province now arrives as ISO from
+    gold (Q11); the normaliser stays as a defensive fallback."
 
 sources:  # current versions only (reference_documents.csv: superseded_by is empty)
   - {doc_id: POL-COLL-001, version: "3.0", effective_date: "2026-01-15", title: Collections Contact Policy}
@@ -246,6 +249,14 @@ rules:
     reason: "No valid phone number or email address on file for this channel"
 
   # ---------------------------------------------------------------- hours, Sunday, holidays, caps
+  - id: GR-DATA-EMAIL-01
+    kind: data_validity
+    description: An email address that failed validation (no '@', or not local@domain.tld) is not a contact point; gold nulls it and sets email_invalid_flag
+    citation: {doc_id: DC-COLL-360, section: "Q12", version: "1.0"}
+    columns: [c360_customer.email_invalid_flag]
+    effect: {type: block, scope: "channels:[email]"}
+    reason: "The email address on file failed validation: the email channel is unreachable until it is corrected"
+
   - id: GR-HOURS-01
     kind: hours
     description: Calls and texts only between permitted_call_start_local and permitted_call_end_local in the customer's own time zone (default 07:00-21:00)

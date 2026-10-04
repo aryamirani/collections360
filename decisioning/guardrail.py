@@ -394,6 +394,15 @@ def _eval_autodialer(rule, ctx, cands, now, rb, state) -> Eval:
                 mods={a: mod for a in acts})
 
 
+@evaluator("data_validity")
+def _eval_data_validity(rule, ctx, cands, now, rb, state) -> Eval:
+    """Data-validity rule: a contact point that failed validation in gold (email_invalid_flag) is unreachable."""
+    if not ctx.get("email_invalid_flag"):
+        return Eval("pass", "email_invalid_flag=false")
+    blocks = {a: rule["reason"] for a in scope_actions(rule["effect"]["scope"], cands)}
+    return Eval("blocked" if blocks else "not_applicable", "email_invalid_flag=true (DC-COLL-360 Q12)", blocks=blocks)
+
+
 @evaluator("reachability")
 def _eval_reach(rule, ctx, cands, now, rb, state) -> Eval:
     blocks, why = {}, []

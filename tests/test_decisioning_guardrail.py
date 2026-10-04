@@ -36,6 +36,7 @@ TRIGGERS = {
     "GR-CONSENT-PUSH-01": ({"consent_push": False}, MON_9, "blocked"),
     "GR-AUTODIAL-01": ({"consent_autodialer": False}, MON_9, "modified"),
     "GR-REACH-01": ({"has_phone": False}, MON_9, "blocked"),
+    "GR-DATA-EMAIL-01": ({"email_invalid_flag": True}, MON_9, "blocked"),
     "GR-HOURS-01": ({}, datetime(2026, 9, 28, 22, 30), "modified"),
     "GR-SUNDAY-01": ({"sunday_contact_permitted": False}, SUN_9, "modified"),
     "GR-HOLIDAY-01": ({}, WED_HOLIDAY, "modified"),
@@ -400,3 +401,9 @@ def test_text_cease_request_is_a_supervisor_review_not_a_block():
     assert res.approval_for("no_contact_wait")[0] == "supervisor"  # the case always reaches human review
     assert any("cease request" in m for m in res.get("sms_payment_link").modifications)
     assert outcome(res, "GR-CEASE-01") == "pass"
+
+
+def test_invalid_email_blocks_only_the_email_channel():
+    res = run(email_invalid_flag=True, has_email=False)
+    assert "email_payment_link" in blocked_by(res, "GR-DATA-EMAIL-01")
+    assert not {"call_daytime", "sms_payment_link"} & blocked_by(res, "GR-DATA-EMAIL-01")

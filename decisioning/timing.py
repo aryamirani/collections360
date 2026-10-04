@@ -1,8 +1,9 @@
 """Contact timing learned from the data (not hard-coded): right-party-contact (RPC) rate of outbound calls by the
 customer's TRUE local hour, weekdays vs weekends, over the 180 days before as_of (point in time).
 
-The true local hour is computed from `contact_ts_utc` in `customer_time_zone`: `contact_ts_local` is in the
-bank-HQ zone in ~1% of rows (a known source bug), so it is never used here.
+The true local hour is gold `contact_events.contact_ts_local_corrected` (contact_ts_utc in customer_time_zone, one
+definition shared with Layer 3): `contact_ts_local` is in the bank-HQ zone in ~1% of rows (a known source bug), so
+it is never used here. LM coded on an answered call is ambiguous (outcome_inconsistency) and left out of the rates.
 
     rates = rpc_by_hour()                                  # {"weekday": {17: (0.645, 64335), ...}, "weekend": {...}}
     best_slot(rates, day, "09:00", "21:00")                # ("17:00", "19:00", 0.648)
@@ -47,9 +48,10 @@ def rpc_by_hour(as_of: date = AS_OF_DATE) -> dict[str, dict[int, tuple[float, in
             con.execute(f"""
                 COPY (
                   WITH x AS (
-                    SELECT timezone(customer_time_zone, contact_ts_utc::TIMESTAMPTZ) AS ts_local, rpc_flag
+                    SELECT contact_ts_local_corrected AS ts_local, rpc_flag
                     FROM read_parquet({_q(src)})
                     WHERE direction = 'outbound' AND channel = 'call' AND customer_time_zone IS NOT NULL
+                      AND outcome_inconsistency IS DISTINCT FROM 'left_message_but_answered'
                       AND contact_ts_utc < ?::DATE AND contact_ts_utc >= ?::DATE - INTERVAL {LOOKBACK_DAYS} DAY)
                   SELECT CASE WHEN dayofweek(ts_local) IN (0, 6) THEN 'weekend' ELSE 'weekday' END AS day_type,
                          hour(ts_local) AS hour, avg(rpc_flag::INT) AS rpc_rate, count(*) AS n
