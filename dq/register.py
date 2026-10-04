@@ -605,6 +605,14 @@ def standardisation_rows(con, start: int) -> list[dict]:
     return evaluate(con, standardisation.checks(), start, {}, {})
 
 
+def extended_rows(con, start: int) -> list[dict]:
+    """Cross-field, cross-source and text entries (dq/extended_checks.py)."""
+    from dq import extended_checks
+
+    extended_checks.prepare(con)
+    return evaluate(con, extended_checks.checks(con), start, {}, {})
+
+
 def write_register(df: pd.DataFrame) -> None:
     DQ_DIR.mkdir(parents=True, exist_ok=True)
     df.to_parquet(DQ_DIR / "dq_issues.parquet", index=False)
@@ -621,20 +629,37 @@ def refresh_standardisation() -> None:
     write_register(pd.concat([keep, new], ignore_index=True))
 
 
+def refresh_extended() -> None:
+    """Recompute only the dq/extended_checks.py entries in the existing register (every other row is kept)."""
+    from dq.extended_checks import SOURCE_PREFIX
+
+    path = DQ_DIR / "dq_issues.parquet"
+    old = pd.read_parquet(path)
+    keep = old[~old.source_hint.fillna("").str.startswith(SOURCE_PREFIX)].reset_index(drop=True)
+    new = pd.DataFrame(extended_rows(connect(), len(keep) + 1))
+    write_register(pd.concat([keep, new], ignore_index=True))
+
+
 def main(argv: list[str] | None = None) -> None:
     import argparse
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--standardisation-only", action="store_true",
                     help="recompute only the identity-standardisation entries in the existing register")
-    if ap.parse_args(argv).standardisation_only:
+    ap.add_argument("--extended-only", action="store_true",
+                    help="recompute only the dq/extended_checks.py entries in the existing register")
+    a = ap.parse_args(argv)
+    if a.standardisation_only:
         return refresh_standardisation()
+    if a.extended_only:
+        return refresh_extended()
     con = connect()
     results = dbt_results()
     totals: dict[str, int] = {}
     rows = evaluate(con, CHECKS, 1, results, totals)
     rows += contract_rule_rows(con, results, start=len(rows) + 1)
     rows += standardisation_rows(con, len(rows) + 1)  # after the contract rules, so earlier ids stay put
+    rows += extended_rows(con, len(rows) + 1)
     df = pd.DataFrame(rows)
     write_register(df)
 

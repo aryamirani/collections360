@@ -3,6 +3,7 @@
     uv run python -m dq.report                 # rebuild data/dq/dq_issues.parquet, then render
     uv run python -m dq.report --render-only   # render from the existing register
     uv run python -m dq.report --standardisation-only   # refresh only the identity-standardisation entries, then render
+    uv run python -m dq.report --extended-only          # refresh only the dq/extended_checks.py entries, then render
 
 Inputs (all produced by the pipeline): data/dq/dq_issues.parquet, data/dq/dbt_tests.parquet,
 data/dq/quarantine_summary.parquet, data/dq/profile.parquet, data/bronze/_manifest.parquet.
@@ -169,11 +170,14 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--render-only", action="store_true")
     ap.add_argument("--standardisation-only", action="store_true",
                     help="recompute only the identity-standardisation entries (keeps the rest of the register)")
+    ap.add_argument("--extended-only", action="store_true",
+                    help="recompute only the cross-field / cross-source / text entries (keeps the rest of the register)")
     args = ap.parse_args(argv)
     if not args.render_only:
         from dq import register
 
-        register.main(["--standardisation-only"] if args.standardisation_only else [])
+        register.main(["--standardisation-only"] if args.standardisation_only else
+                      ["--extended-only"] if args.extended_only else [])
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(render())
     print(f"report written: {OUT}")
