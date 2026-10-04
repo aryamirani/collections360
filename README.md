@@ -19,7 +19,6 @@ enforces it).
 | Data quality report | [`docs/data_quality_report.md`](docs/data_quality_report.md) |
 | Benchmark answers | [`submission/benchmark_answers.csv`](submission/benchmark_answers.csv) |
 | Phase 1 design, pitch deck | [`TooManyCooks_SystemDesign.pdf`](TooManyCooks_SystemDesign.pdf), [`docs/Collections360_pitch_deck.pdf`](docs/Collections360_pitch_deck.pdf) |
-| Model, backtest and fairness reports | [`docs/model_card.md`](docs/model_card.md), [`docs/backtest_report.md`](docs/backtest_report.md), [`docs/fairness_report.md`](docs/fairness_report.md) |
 
 ## How to run
 
@@ -41,7 +40,7 @@ make benchmark QUESTIONS="maple_data/maple_collections_release/data/benchmark_qu
 make score-dev           # score the answers against the dev gold answers
 ```
 
-`make help` lists every target. `make backtest fairness` regenerates the Layer 4 reports.
+`make help` lists every target. `make drift`, `make backtest` and `make fairness` write the drift, backtest and fairness reports to `docs/`.
 
 | Data | Source |
 |---|---|
@@ -78,7 +77,7 @@ is used and "HUMAN" where a person reviews, approves or overrides. The diagram i
 - **Data quality:** a register of 101 checks (80 with findings), each with the records affected and how it was
   handled, rendered to the DQ report from pipeline counts. Examples: 1,255,152 non-ISO snapshot dates parsed,
   1,005,143 missing DPD values, 461,396 bucket/DPD mismatches recomputed, 156,837 CIFs re-padded, 9,918 shifted
-  bureau columns repaired. A drift monitor (PSI on counts, nulls and distributions) writes `docs/drift_report.md`.
+  bureau columns repaired. A drift monitor (`make drift`) compares counts, nulls and distributions with PSI.
 
 ### Layer 2: insight and NLP (`insight/`, `eval/`)
 
@@ -117,7 +116,7 @@ is used and "HUMAN" where a person reviews, approves or overrides. The diagram i
 - **Models:** a calibrated LightGBM P(cure within 30 days) trained on decision points through the life of each case,
   and an action-response model (P(promise or payment) for each contact action) that ranks the allowed actions by
   expected recovery net of channel cost. Each recommendation shows its policy reason, the value comparison and the
-  top TreeSHAP drivers in plain English. Details: `docs/model_card.md`.
+  top TreeSHAP drivers in plain English.
 - **Human review:** agents accept, modify or reject with a reason. The nightly plan for all 96,000 open cases is
   allocated under channel and agent-shift capacity, and automated messages are held until a team lead approves.
   Supervisors approve settlements, legal referrals, stop-contact and specialist-level hardship programmes. Every
@@ -126,10 +125,10 @@ is used and "HUMAN" where a person reviews, approves or overrides. The diagram i
   hardship safeguard, against 0 for Collections360; mean pressure falls from 2.35 to 0.70 (2.44 to 0.45 on hardship
   cases). Off-policy on 128,757 historical contacts of randomly assigned cases, the estimated response rate rises
   from 11.9% to 13.0% and cost per contact falls from $1.48 to $0.56. No cure-rate lift is claimed: the randomised
-  strategy cells cure at the same rate, so that needs a live randomised trial. Details: `docs/backtest_report.md`.
+  strategy cells cure at the same rate, so that needs a live randomised trial.
 - **Fairness (offline, model risk only):** pressure gaps and disparate-impact ratios by protected group, against the
   incumbent. Flags are reviewed by model risk; vulnerable customers get less pressure because the hardship safeguard
-  applies to them more often. Details: `docs/fairness_report.md`.
+  applies to them more often.
 
 ### Governance, API and app (`governance/`, `api/`, `app/`)
 
@@ -190,5 +189,5 @@ Shardul Joshi was part of the team for the phase 1 design.
 | `api/`, `app/` | FastAPI service and Streamlit app |
 | `scripts/` | data release packaging |
 | `tests/` | unit, data, governance and API tests |
-| `docs/` | architecture diagram, DQ, drift, model, backtest and fairness reports, pitch deck |
+| `docs/` | architecture diagram, DQ report, pitch deck |
 | `submission/` | benchmark answers and the extra questions |

@@ -264,7 +264,7 @@ x2 = [ix0 + i * (w2 + 4.0) for i in range(5)]
 node("dq", x2[0], r2y, w2, r2h, "Data quality + contracts",
      "101-check issue register with record counts;\ndbt tests, quarantine; report generated\nfrom the pipeline", theme="L1")
 node("drift", x2[1], r2y, w2, r2h, "Drift + anomaly monitor",
-     "own PSI on row counts, null rates\nand distributions;\nsee docs/drift_report.md", theme="L1")
+     "own PSI on row counts, null rates\nand distributions;\nmake drift", theme="L1")
 node("stew", x2[2], r2y, w2, r2h, "Data-steward review",
      "6,103 uncertain pairs: same / different\n/ unsure; decisions feed back into\nmatching as overrides", theme="L1",
      badges=(HUMAN,))
