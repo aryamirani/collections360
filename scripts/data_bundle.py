@@ -80,7 +80,7 @@ def pack() -> None:
         entry = {"tar_sha256": _sha256(tar_path), "tar_bytes": tar_path.stat().st_size, "chunks": []}
         with tar_path.open("rb") as src:
             for i, block in enumerate(iter(lambda: src.read(CHUNK_BYTES), b"")):
-                name = f"{group}.tar.{i:03d}"
+                name = f"{group}-{entry['tar_sha256'][:10]}.tar.{i:03d}"
                 (DIST / name).write_bytes(block)
                 entry["chunks"].append({"name": name, "sha256": hashlib.sha256(block).hexdigest(), "bytes": len(block)})
         tar_path.unlink()
@@ -117,7 +117,15 @@ def push() -> None:
     have = _release_assets()
     manifest["groups"] = {g: v for g, v in manifest["groups"].items() if g in GROUPS}
     (DIST / "manifest.json").write_text(json.dumps(manifest, indent=2))
+    tmp = REPO / "dist" / "published"
+    tmp.mkdir(parents=True, exist_ok=True)
     for group, entry in manifest["groups"].items():
+        if f"{group}.complete.json" in have:
+            _gh("release", "download", TAG, "-p", f"{group}.complete.json", "-D", str(tmp), "--clobber", retries=3)
+            published = json.loads((tmp / f"{group}.complete.json").read_text())
+            if published.get("tar_sha256") == entry["tar_sha256"]:
+                print(f"{group}: unchanged, skipping upload", flush=True)
+                continue
         n = len(entry["chunks"])
         for i, p in enumerate(entry["chunks"], 1):
             if p["name"] in have:
@@ -127,7 +135,10 @@ def push() -> None:
         # a per-group marker so partial pulls know the group is complete
         marker = DIST / f"{group}.complete.json"
         marker.write_text(json.dumps(entry))
-        _gh("release", "upload", TAG, str(marker), "--clobber")
+        _gh("release", "upload", TAG, str(marker), "--clobber", retries=10)
+        keep = {p["name"] for p in entry["chunks"]}
+        for old in sorted(a for a in _release_assets() if a.startswith((f"{group}.tar.", f"{group}-")) and a not in keep):
+            _gh("release", "delete-asset", TAG, old, "--yes", check=False)  # superseded chunks of this group
         print(f"group {group} complete", flush=True)
     _gh("release", "upload", TAG, str(DIST / "manifest.json"), "--clobber")
     print("release complete")
