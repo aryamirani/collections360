@@ -200,3 +200,20 @@ def test_replay_of_a_placeholder_is_not_a_match():
     from decisioning.replay import replay_nba
 
     assert replay_nba({"case_id": "CS-1", "is_placeholder": True})["match"] is False
+
+
+def test_env_override_forces_the_killswitch_off(tmp_log, monkeypatch):
+    killswitch.set_state(True, "mr-1", "drift")
+    monkeypatch.setenv("C360_KILLSWITCH", "0")
+    assert killswitch.state()["enabled"] is False
+    monkeypatch.setenv("C360_KILLSWITCH", "1")
+    killswitch.set_state(False, "mr-1", "fixed")
+    assert killswitch.state()["enabled"] is True
+
+
+def test_supervisor_decision_on_another_item_does_not_release_the_plan_item(team_plan_file):
+    from api import decision_log
+
+    decision_log.append(DecisionCreate(stage="supervisor", role="supervisor", user_id="sup", case_id="F",
+                                       subject_type="settlement", decision="accept"))
+    assert {r["case_id"]: r for r in plan.nightly_plan("T1")}["F"]["approval_status"] == "awaiting_supervisor"
