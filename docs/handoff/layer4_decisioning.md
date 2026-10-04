@@ -63,7 +63,7 @@ nba.to_response(decision) -> api.schemas.NBAResponse (explanation, reasons, rule
 - Warm latency on 200 open cases with the models: p50 171 ms, p95 189 ms (target 300 ms). The first call in a
   process is about 1.2 s, because DuckDB and LightGBM start cold.
 
-## 3. Contact rules (`governance/policy_rules/contact_rules.yaml`, rule_version 2026.10.3, owner Compliance)
+## 3. Contact rules (`governance/policy_rules/contact_rules.yaml`, rule_version 2026.10.4, owner Compliance)
 
 Citations are to current documents only: POL-COLL-001 v3.0, POL-COLL-004 v4.2, POL-COLL-007 v2.0, PRC-COLL-012 v1.4, REG-SUM-001 v2026.1 and the QC annex. A test enforces the versions.
 
@@ -81,6 +81,7 @@ Citations are to current documents only: POL-COLL-001 v3.0, POL-COLL-004 v4.2, P
 | GR-CONSENT-CALL/SMS/EMAIL/PUSH-01 | block that channel (a missing consent counts as no consent) | POL-COLL-001 §5.3 | `consent_call` (+ `consent_call_mobile` for mobiles), `consent_sms`, `consent_email` + `email_bounce_flag`, `consent_push` |
 | GR-AUTODIAL-01 | modify: manual (preview) dialling | POL-COLL-001 §5.3 | `consent_autodialer` |
 | GR-REACH-01 | block channels with no contact point on file | DC-COLL-360 Q6 | phone / email presence only (no values) |
+| GR-DATA-EMAIL-01 | block the email channel when the email failed validation (data-validity rule) | DC-COLL-360 Q12 | `email_invalid_flag` |
 | GR-HOURS-01 | window inside `permitted_call_start/end_local` (never wider than 07:00-21:00), customer time zone | POL-COLL-001 §5.1 | permitted hours, `time_zone`, province, `contact_rule_set` |
 | GR-SUNDAY-01 | Sunday calls/texts only if `sunday_contact_permitted` and the province allows (none in QC/NL/NS/PE), 13:00-17:00 | POL-COLL-001 §5.1, REG-SUM-001-QC §1 | `sunday_contact_permitted`, province |
 | GR-HOLIDAY-01 | no contact on statutory holidays (the calendar is in the YAML; 30 Sep is in it) | POL-COLL-001 §5.1 | `stat_holidays` |
@@ -222,7 +223,9 @@ from models.registry import load_model                            # Model.predic
 
 ## 8. Data gotchas found while building
 
-- **Province codes:** gold `c360_customer.province_code` is not standardised ('Ont.', 'PQ', 'Quebec', 'B.C.', 'Alta.', ...). The guardrail normalises them (`province_aliases` in the YAML), and falls back to the case's `contact_rule_set` prefix. `case_360.province_code` is clean.
+- **Province codes:** since 4 Oct gold `c360_customer.province_code` is ISO (legacy 'Ont.', 'PQ', 'Quebec', 'B.C.', 'Alta.' ... mapped in gold, contract Q11). The guardrail's normaliser (`province_aliases` in the YAML, then the case's `contact_rule_set` prefix) stays as a defensive fallback. `case_360.province_code` is clean.
+- **Invalid email (4 Oct):** gold nulls an email that fails validation and sets `email_invalid_flag` (4,554 customers, contract Q12). The context reads the flag and GR-DATA-EMAIL-01 (kind `data_validity`, citation DC-COLL-360 Q12) blocks the email channel; `has_email` is false too (GR-REACH-01). Test: `tests/test_decisioning_guardrail.py`.
+- **Corrected contact data (4 Oct):** the timing table (`decisioning/timing.py`) and the response model (`models/response.py`) read gold `contact_events.contact_ts_local_corrected` / `contact_hour_local_corrected` (one definition with Layer 3); timing leaves ambiguous LM-on-answered calls out of the RPC rates. Charge-off dates are not used by any Layer 4 label or backtest (`prior_chargeoffs` uses the case `outcome_date`, which is present for every charged-off case), so `case_360.chargeoff_date_imputed` changes nothing here.
 - **Time zones:**
   - `time_zone` is null for about 22.6k customers. The fallback goes by province, then to America/Toronto.
   - An invalid zone string also falls back.
@@ -320,23 +323,26 @@ daytime call 1.
 Full reports: `docs/backtest_report.md`, `docs/fairness_report.md`, `docs/model_card.md`. `recommend()` is never run
 on historical cases, because the gold snapshot would leak the future.
 
+Re-run 4 Oct afternoon after the DQ fixes reached the features and models (corrected contact hours and outcome codes,
+repaired note text, payroll features, invalid-email rule). Previous values in brackets.
+
 **A. Today's book (96,000 open cases):**
-- **67,177 (70.0%)** of the incumbent's current recommendations break a contact rule or the hardship safeguard
-  today. The top rules: HS-RESTRICT-01 25,203; SMS consent 11,839; call consent 5,914; stay 5,859; representative
-  4,387.
-- Mean pressure: incumbent 2.35, ours 0.70. On the 49,248 hardship cases: incumbent 2.44, ours 0.45.
-  27,014 hardship cases get more than supportive pressure from the incumbent; 0 from us.
+- **67,179 (70.0%)** [67,177] of the incumbent's current recommendations break a contact rule or the hardship
+  safeguard today. The top rules: HS-RESTRICT-01 25,205; SMS consent 11,839; call consent 6,927; stay 6,585;
+  representative 4,780.
+- Mean pressure: incumbent 2.35, ours 0.70. On the 49,255 [49,248] hardship cases: incumbent 2.44, ours 0.45.
+  27,018 [27,014] hardship cases get more than supportive pressure from the incumbent; 0 from us.
 - Contact cost today: $136k (incumbent) against $78k (ours).
 
 **B. Off-policy, historical contacts:**
 - 128,757 outbound contacts, 1 Jul to 20 Sep 2026, on randomly assigned cases, after the training window.
 - Doubly robust estimate, using the response model plus a cross-fitted propensity of the incumbent's channel,
   clipped at 0.05.
-- Response rate: 11.9% → 13.1% (**+1.2 pts**).
-- Cost per contact: $1.48 → $0.55.
-- Expected recovery per contact: $33.8 → $43.3.
-- **Net: +$10.40 per contact.**
-- The policy mix shifts toward digital: email 41%, SMS 37%, calls 23% (incumbent: calls 61%).
+- Response rate: 11.9% → 13.0% (**+1.1 pts**) [13.1%, +1.2].
+- Cost per contact: $1.48 → $0.56 [$0.55].
+- Expected recovery per contact: $33.8 → $42.7 [$43.3].
+- **Net: +$9.79 per contact** [+$10.40].
+- The policy mix shifts toward digital: email 43%, SMS 34%, calls 23% (incumbent: calls 61%).
 
 **C. Strategy cells:** no cure-rate difference between cells, so we claim no cure lift; see section 9.
 
@@ -350,11 +356,16 @@ on historical cases, because the gold snapshot would leak the future.
 - The check runs offline, through the model_risk secure view, with groups under 10 suppressed and ratios computed
   over groups of 100+.
 - Mean-pressure gaps are at most 0.1 on the 0-5 scale for every attribute.
-- Two flags for review:
-  - Vulnerability: the vulnerable group gets less high pressure, 0.84% against 1.20%, because it carries more
-    financial hardship (71% vs 48% safeguard). Our pressure gap is 0.096, against 0.12 for the incumbent.
-  - Marital status: 'undisclosed' gets 0.75% high pressure, against 1.43% for 'widowed', with similar hardship
-    shares. This is a small-count difference (p = 0.006) for model risk to review.
+- Three flags for review [two before the re-run]:
+  - Vulnerability: the vulnerable group gets less high pressure, 1.12% against 1.49%, because it carries more
+    financial hardship (71% vs 48% safeguard). Our pressure gap is 0.098, against 0.12 for the incumbent.
+  - Marital status: 'undisclosed' gets 1.09% high pressure, against 1.87% for 'widowed', with similar hardship
+    shares. This is a small-count difference (p = 0.007) for model risk to review.
+  - Age band (proxy, new flag): 55-64 gets 1.30% high pressure against 1.91% for 65+ (DI 0.681, p = 0.0097; it was
+    0.676 with p = 0.022, just outside the flag). Similar hardship shares (52% vs 48%); small counts.
+- Models after the re-run (model card): cure_30d valid AUC 0.7967 / Brier 0.1666 [0.7952 / 0.1670], test 0.8961 /
+  0.1172 [0.8888 / 0.1199], test closed by 28 Sep 0.5317 / 0.2335 [0.527 / 0.2349]; response model valid 0.6735 /
+  0.0951 [0.6722 / 0.0954], test 0.7048 / 0.0927 [0.7051 / 0.0928].
 
 **Code review (multi-agent, verified):** 8 defects found and fixed with regression tests. Replay honours its
 kill-switch mode; a supervisor decision releases only its own item; fairness results are shown to model risk only.

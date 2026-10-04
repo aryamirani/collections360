@@ -8,19 +8,20 @@ Pressure is the action's 0-5 scale (`api.schemas.ACTION_CATALOGUE`). A disparate
 
 | attribute | pressure gap (ours) | pressure gap (incumbent) | high-pressure DI (ours) | high-pressure DI (incumbent) | contacted DI (ours) | flag |
 |---|---:|---:|---:|---:|---:|---|
-| gender | 0.064 | 0.035 | 0.785 (0.5713) | 0.966 (0.4813) | 0.936 (0.1141) | ok |
-| age band (proxy) | 0.039 | 0.032 | 0.676 (0.0216) | 0.963 (0.0141) | 0.975 (0.1031) | ok |
-| marital status | 0.036 | 0.022 | 0.524 (0.0061) | 0.97 (0.1159) | 0.965 (0.0565) | review |
-| citizenship | 0.022 | 0.009 | 0.805 (0.3287) | 0.982 (0.3425) | 0.976 (0.2713) | ok |
-| household size | 0.014 | 0.01 | 0.907 (0.5352) | 0.984 (0.3284) | 0.985 (0.2939) | ok |
-| newcomer | 0.016 | 0.012 | 0.939 (0.5554) | 0.975 (0.0365) | 0.99 (0.3223) | ok |
-| accessibility needs | 0.017 | 0.025 | 0.905 (0.558) | 0.964 (0.0844) | 0.985 (0.4018) | ok |
-| vulnerability | 0.096 | 0.12 | 0.7 (0.0002) | 0.816 (0.0) | 0.921 (0.0) | review |
+| gender | 0.062 | 0.035 | 0.464 (0.0469) | 0.966 (0.4813) | 0.936 (0.1141) | ok |
+| age band (proxy) | 0.039 | 0.032 | 0.681 (0.0097) | 0.963 (0.0141) | 0.975 (0.1003) | review |
+| marital status | 0.037 | 0.022 | 0.583 (0.007) | 0.97 (0.1159) | 0.965 (0.0535) | review |
+| citizenship | 0.023 | 0.009 | 0.856 (0.3444) | 0.982 (0.3425) | 0.976 (0.2713) | ok |
+| household size | 0.009 | 0.01 | 0.75 (0.0259) | 0.984 (0.3284) | 0.985 (0.2891) | ok |
+| newcomer | 0.013 | 0.012 | 0.979 (0.8495) | 0.975 (0.0365) | 0.99 (0.3115) | ok |
+| accessibility needs | 0.017 | 0.025 | 0.931 (0.6544) | 0.964 (0.0844) | 0.986 (0.4179) | ok |
+| vulnerability | 0.098 | 0.12 | 0.752 (0.0006) | 0.816 (0.0) | 0.921 (0.0) | review |
 
 **Flagged for review:**
 
-- marital status: least high pressure undisclosed (0.75%, hardship safeguard 51%); most widowed (1.43%, hardship safeguard 50%).
-- vulnerability: least high pressure True (0.84%, hardship safeguard 71%); most False (1.20%, hardship safeguard 48%).
+- age band (proxy): least high pressure 55-64 (1.30%, hardship safeguard 52%); most 65+ (1.91%, hardship safeguard 48%).
+- marital status: least high pressure undisclosed (1.09%, hardship safeguard 51%); most widowed (1.87%, hardship safeguard 50%).
+- vulnerability: least high pressure True (1.12%, hardship safeguard 71%); most False (1.49%, hardship safeguard 48%).
 
 Read the direction: where the group with the least pressure is the one with more financial hardship, the gap comes from the hardship safeguard (it can only lower pressure), not from the model ranking. Model risk reviews each flag; none of these attributes or their proxies is a model input.
 
@@ -30,95 +31,95 @@ Hardship-safeguard shares differ by design wherever financial hardship is more c
 
 | group | n | mean pressure | high-pressure share | call share | hardship safeguard | incumbent mean pressure |
 |---|---:|---:|---:|---:|---:|---:|
-| (missing) | 966 | 0.703 | 0.8% | 36.5% | 50.5% | 2.349 |
-| F | 46,225 | 0.698 | 1.2% | 33.9% | 51.2% | 2.344 |
-| M | 46,904 | 0.693 | 1.1% | 33.5% | 51.5% | 2.349 |
-| U | 940 | 0.673 | 1.1% | 32.9% | 50.2% | 2.356 |
-| X | 965 | 0.737 | 1.4% | 35.5% | 50.4% | 2.379 |
+| (missing) | 966 | 0.719 | 2.2% | 36.8% | 50.5% | 2.349 |
+| F | 46,225 | 0.699 | 1.4% | 34.1% | 51.2% | 2.344 |
+| M | 46,904 | 0.694 | 1.5% | 33.7% | 51.5% | 2.349 |
+| U | 940 | 0.671 | 1.0% | 32.8% | 50.2% | 2.356 |
+| X | 965 | 0.733 | 2.1% | 35.2% | 50.4% | 2.379 |
 
 **age band (proxy)**
 
 | group | n | mean pressure | high-pressure share | call share | hardship safeguard | incumbent mean pressure |
 |---|---:|---:|---:|---:|---:|---:|
-| (missing) | 460 | 0.667 | 0.4% | 33.5% | 54.4% | 2.307 |
-| 18-24 | 18,371 | 0.703 | 1.3% | 33.2% | 49.8% | 2.346 |
-| 25-34 | 25,496 | 0.691 | 1.1% | 33.7% | 51.8% | 2.344 |
-| 35-44 | 22,550 | 0.697 | 1.1% | 34.0% | 51.8% | 2.351 |
-| 45-54 | 17,770 | 0.689 | 1.1% | 33.8% | 52.1% | 2.357 |
-| 55-64 | 6,948 | 0.689 | 1.0% | 33.9% | 51.8% | 2.325 |
-| 65+ | 4,405 | 0.728 | 1.5% | 34.2% | 47.6% | 2.349 |
+| (missing) | 460 | 0.68 | 0.7% | 34.8% | 54.4% | 2.307 |
+| 18-24 | 18,371 | 0.704 | 1.6% | 33.3% | 49.8% | 2.346 |
+| 25-34 | 25,496 | 0.691 | 1.4% | 33.9% | 51.8% | 2.344 |
+| 35-44 | 22,550 | 0.699 | 1.4% | 34.4% | 51.8% | 2.351 |
+| 45-54 | 17,770 | 0.689 | 1.3% | 33.9% | 52.1% | 2.357 |
+| 55-64 | 6,948 | 0.692 | 1.3% | 34.3% | 51.8% | 2.325 |
+| 65+ | 4,405 | 0.728 | 1.9% | 34.0% | 47.6% | 2.349 |
 
 **marital status**
 
 | group | n | mean pressure | high-pressure share | call share | hardship safeguard | incumbent mean pressure |
 |---|---:|---:|---:|---:|---:|---:|
-| (missing) | 7,635 | 0.702 | 1.2% | 34.1% | 51.2% | 2.329 |
-| common_law | 11,585 | 0.693 | 1.1% | 33.5% | 50.6% | 2.351 |
-| divorced | 5,702 | 0.706 | 1.2% | 33.9% | 50.3% | 2.347 |
-| married | 29,827 | 0.697 | 1.2% | 33.4% | 50.0% | 2.349 |
-| separated | 8,930 | 0.683 | 0.9% | 38.1% | 62.8% | 2.343 |
-| single | 25,443 | 0.698 | 1.2% | 32.7% | 49.6% | 2.345 |
-| undisclosed | 4,144 | 0.672 | 0.8% | 32.3% | 50.7% | 2.365 |
-| widowed | 2,734 | 0.708 | 1.4% | 34.0% | 50.3% | 2.361 |
+| (missing) | 7,635 | 0.704 | 1.5% | 34.4% | 51.2% | 2.329 |
+| common_law | 11,585 | 0.692 | 1.4% | 33.6% | 50.6% | 2.351 |
+| divorced | 5,702 | 0.705 | 1.5% | 34.0% | 50.3% | 2.347 |
+| married | 29,827 | 0.699 | 1.4% | 33.6% | 50.0% | 2.349 |
+| separated | 8,930 | 0.683 | 1.1% | 38.3% | 62.8% | 2.343 |
+| single | 25,443 | 0.7 | 1.6% | 32.9% | 49.6% | 2.345 |
+| undisclosed | 4,144 | 0.673 | 1.1% | 32.3% | 50.7% | 2.365 |
+| widowed | 2,734 | 0.71 | 1.9% | 34.0% | 50.3% | 2.361 |
 
 **citizenship**
 
 | group | n | mean pressure | high-pressure share | call share | hardship safeguard | incumbent mean pressure |
 |---|---:|---:|---:|---:|---:|---:|
-| (missing) | 972 | 0.704 | 1.0% | 33.1% | 51.1% | 2.333 |
-| citizen | 73,955 | 0.697 | 1.1% | 33.9% | 51.4% | 2.347 |
-| permanent_resident | 13,917 | 0.693 | 1.2% | 33.2% | 50.8% | 2.349 |
-| study_permit | 3,006 | 0.698 | 1.2% | 34.3% | 51.0% | 2.34 |
-| work_permit | 4,150 | 0.676 | 1.0% | 31.8% | 51.1% | 2.349 |
+| (missing) | 972 | 0.705 | 1.4% | 33.0% | 51.1% | 2.333 |
+| citizen | 73,955 | 0.698 | 1.4% | 34.1% | 51.4% | 2.347 |
+| permanent_resident | 13,917 | 0.694 | 1.4% | 33.6% | 50.8% | 2.349 |
+| study_permit | 3,006 | 0.704 | 1.6% | 34.6% | 51.0% | 2.34 |
+| work_permit | 4,150 | 0.681 | 1.4% | 32.3% | 51.1% | 2.349 |
 
 **household size**
 
 | group | n | mean pressure | high-pressure share | call share | hardship safeguard | incumbent mean pressure |
 |---|---:|---:|---:|---:|---:|---:|
-| (missing) | 28,743 | 0.696 | 1.1% | 34.3% | 51.9% | 2.352 |
-| 1 | 26,581 | 0.696 | 1.1% | 33.3% | 50.9% | 2.349 |
-| 2 | 22,319 | 0.696 | 1.2% | 33.5% | 50.9% | 2.343 |
-| 3 | 12,308 | 0.689 | 1.2% | 33.3% | 51.2% | 2.343 |
-| 4+ | 6,049 | 0.703 | 1.1% | 34.8% | 52.0% | 2.339 |
+| (missing) | 28,743 | 0.697 | 1.4% | 34.4% | 51.9% | 2.352 |
+| 1 | 26,581 | 0.698 | 1.5% | 33.4% | 50.9% | 2.349 |
+| 2 | 22,319 | 0.697 | 1.5% | 33.8% | 50.9% | 2.343 |
+| 3 | 12,308 | 0.692 | 1.4% | 33.6% | 51.2% | 2.343 |
+| 4+ | 6,049 | 0.701 | 1.1% | 35.0% | 52.0% | 2.339 |
 
 **newcomer**
 
 | group | n | mean pressure | high-pressure share | call share | hardship safeguard | incumbent mean pressure |
 |---|---:|---:|---:|---:|---:|---:|
-| False | 87,204 | 0.697 | 1.1% | 33.9% | 51.3% | 2.346 |
-| True | 8,796 | 0.681 | 1.1% | 32.5% | 50.9% | 2.358 |
+| False | 87,204 | 0.698 | 1.4% | 34.0% | 51.3% | 2.346 |
+| True | 8,796 | 0.685 | 1.5% | 32.9% | 50.9% | 2.358 |
 
 **accessibility needs**
 
 | group | n | mean pressure | high-pressure share | call share | hardship safeguard | incumbent mean pressure |
 |---|---:|---:|---:|---:|---:|---:|
-| False | 93,306 | 0.695 | 1.1% | 33.7% | 51.3% | 2.348 |
-| True | 2,694 | 0.712 | 1.3% | 34.3% | 50.6% | 2.323 |
+| False | 93,306 | 0.696 | 1.4% | 33.9% | 51.3% | 2.348 |
+| True | 2,694 | 0.713 | 1.3% | 34.5% | 50.6% | 2.323 |
 
 **vulnerability**
 
 | group | n | mean pressure | high-pressure share | call share | hardship safeguard | incumbent mean pressure |
 |---|---:|---:|---:|---:|---:|---:|
-| False | 81,797 | 0.71 | 1.2% | 32.8% | 47.8% | 2.329 |
-| True | 14,203 | 0.614 | 0.8% | 39.1% | 71.4% | 2.449 |
+| False | 81,797 | 0.711 | 1.5% | 33.0% | 47.8% | 2.329 |
+| True | 14,203 | 0.613 | 1.1% | 39.1% | 71.4% | 2.449 |
 
 ## P(cure within 30 days) by group (test split)
 
 | attribute | group | n | AUC | mean predicted | observed |
 |---|---|---:|---:|---:|---:|
-| gender | F | 28,315 | 0.8869 | 0.279 | 0.252 |
-| gender | M | 28,728 | 0.89 | 0.276 | 0.253 |
-| gender | U | 570 | 0.8965 | 0.286 | 0.267 |
-| gender | X | 548 | 0.8973 | 0.266 | 0.234 |
-| gender | nan | 593 | 0.9117 | 0.276 | 0.243 |
-| age band (proxy) | 18-24 | 11,768 | 0.8739 | 0.299 | 0.278 |
-| age band (proxy) | 25-34 | 14,643 | 0.8989 | 0.257 | 0.218 |
-| age band (proxy) | 35-44 | 13,159 | 0.8907 | 0.259 | 0.220 |
-| age band (proxy) | 45-54 | 10,571 | 0.894 | 0.270 | 0.234 |
-| age band (proxy) | 55-64 | 4,961 | 0.8751 | 0.317 | 0.344 |
-| age band (proxy) | 65+ | 3,352 | 0.8806 | 0.321 | 0.357 |
-| age band (proxy) | nan | 300 | 0.8908 | 0.295 | 0.307 |
-| newcomer | False | 52,435 | 0.8917 | 0.272 | 0.245 |
-| newcomer | True | 6,319 | 0.862 | 0.323 | 0.318 |
-| vulnerability | False | 51,411 | 0.8836 | 0.290 | 0.273 |
-| vulnerability | True | 7,343 | 0.9134 | 0.190 | 0.106 |
+| gender | F | 28,315 | 0.8941 | 0.276 | 0.252 |
+| gender | M | 28,728 | 0.8976 | 0.274 | 0.253 |
+| gender | U | 570 | 0.9077 | 0.285 | 0.267 |
+| gender | X | 548 | 0.895 | 0.264 | 0.234 |
+| gender | nan | 593 | 0.9131 | 0.275 | 0.243 |
+| age band (proxy) | 18-24 | 11,768 | 0.8835 | 0.297 | 0.278 |
+| age band (proxy) | 25-34 | 14,643 | 0.9051 | 0.255 | 0.218 |
+| age band (proxy) | 35-44 | 13,159 | 0.8994 | 0.257 | 0.220 |
+| age band (proxy) | 45-54 | 10,571 | 0.8992 | 0.268 | 0.234 |
+| age band (proxy) | 55-64 | 4,961 | 0.8839 | 0.317 | 0.344 |
+| age band (proxy) | 65+ | 3,352 | 0.885 | 0.318 | 0.357 |
+| age band (proxy) | nan | 300 | 0.8921 | 0.293 | 0.307 |
+| newcomer | False | 52,435 | 0.8987 | 0.270 | 0.245 |
+| newcomer | True | 6,319 | 0.8721 | 0.322 | 0.318 |
+| vulnerability | False | 51,411 | 0.891 | 0.288 | 0.273 |
+| vulnerability | True | 7,343 | 0.9197 | 0.187 | 0.106 |
