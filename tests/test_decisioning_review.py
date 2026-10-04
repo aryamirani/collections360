@@ -217,3 +217,33 @@ def test_supervisor_decision_on_another_item_does_not_release_the_plan_item(team
     decision_log.append(DecisionCreate(stage="supervisor", role="supervisor", user_id="sup", case_id="F",
                                        subject_type="settlement", decision="accept"))
     assert {r["case_id"]: r for r in plan.nightly_plan("T1")}["F"]["approval_status"] == "awaiting_supervisor"
+
+
+def test_killswitch_never_offers_a_hardship_plan_without_hardship():
+    ctx = make_context(current_dpd=45, incumbent_action="hardship_review", _killswitch=True)
+    d = decide(ctx, MON_9, programs=[])
+    assert d.chosen.action != "offer_hardship_plan"
+
+
+def test_a_hardship_plan_always_needs_at_least_its_own_approval():
+    from decisioning.nba import incumbent_action_key
+
+    assert incumbent_action_key("offer_hardship_plan") == "offer_hardship_plan"
+    assert incumbent_action_key("hardship_review") == "offer_hardship_plan"
+    assert incumbent_action_key("unknown_thing") is None
+
+
+def test_deferred_items_are_never_released(team_plan_file):
+    cap = {"call_band": {"08-12": 0, "12-17": 0, "17-21": 0}, "message": {"sms": 0, "email": 0},
+           "team_calls": {"T1": 0}, "team_evening": {"T1": 0}}
+    out = nightly.allocate(_plan_rows(), cap).set_index("case_id")
+    assert out.loc["C", "review_status"] == "deferred" and out.loc["E", "review_status"] == "deferred"
+
+
+def test_fallback_rows_carry_the_new_action_label_and_cost():
+    cap = {"call_band": {"08-12": 0, "12-17": 0, "17-21": 10}, "message": {"sms": 5, "email": 5},
+           "team_calls": {"T1": 10}, "team_evening": {"T1": 1}}
+    rows = _plan_rows().assign(action_label="x", cost_cad=2.4, p_response=0.2)
+    out = nightly.allocate(rows, cap).set_index("case_id")
+    assert out.loc["B", "planned_action"] == "sms_payment_link"
+    assert out.loc["B", "action_label"] == "SMS with a payment link" and out.loc["B", "cost_cad"] < 0.1
