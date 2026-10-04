@@ -1,13 +1,13 @@
 """Where /nba/{case_id} and the agent desktop get a recommendation.
 
-TODO(Shardul): implement `decisioning/nba.py` with
+Layer 4 provides `decisioning/nba.py`:
 
     def recommend(case_id: str, as_of: datetime.date = AS_OF_DATE) -> api.schemas.NBAResponse
 
-It is picked up automatically (no change here needed). Until it exists, `get_nba()` returns a clearly
-marked PLACEHOLDER fixture (is_placeholder=True) so the UI, decision log and review flow can be built and
-demoed end to end. The same pattern is used for the nightly plan (`decisioning.plan.nightly_plan(team_id)`),
-the supervisor queue (`decisioning.review.supervisor_queue()`) and replay (`decisioning.replay.replay(entry)`).
+It is picked up automatically. If Layer 4 is not installed, `get_nba()` returns a clearly marked PLACEHOLDER
+fixture (is_placeholder=True), so the UI, decision log and review flow still work end to end. The same pattern
+is used for the nightly plan (`decisioning.plan.nightly_plan(team_id)`), the supervisor queue
+(`decisioning.review.supervisor_queue()`) and replay (`decisioning.replay.replay(entry)`).
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ def get_nba(case_id: str, context: dict[str, Any] | None = None) -> NBAResponse:
 
 
 def placeholder_nba(case_id: str, ctx: dict[str, Any]) -> NBAResponse:
-    """TODO(Shardul): fixture only. Shape is real; numbers and wording are illustrative, not model output."""
+    """Fallback fixture only. Shape is real; numbers and wording are illustrative, not model output."""
     hardship = bool(ctx.get("hardship_flag"))
     tz = ctx.get("time_zone") or "America/Toronto"
     if hardship:
@@ -107,7 +107,7 @@ def placeholder_nba(case_id: str, ctx: dict[str, Any]) -> NBAResponse:
 
 
 def nightly_plan(team_id: str | None) -> tuple[list[dict], bool]:
-    """TODO(Shardul): decisioning.plan.nightly_plan(team_id) -> list of planned contacts. Returns (rows, is_real)."""
+    """decisioning.plan.nightly_plan(team_id) -> list of planned contacts. Returns (rows, is_real)."""
     fn = _optional("decisioning.plan", "nightly_plan")
     if fn is not None:
         return [r if isinstance(r, dict) else r.model_dump() for r in fn(team_id)], True
@@ -115,7 +115,7 @@ def nightly_plan(team_id: str | None) -> tuple[list[dict], bool]:
 
 
 def supervisor_queue() -> tuple[list[dict], bool]:
-    """TODO(Shardul): decisioning.review.supervisor_queue() -> items needing supervisor approval."""
+    """decisioning.review.supervisor_queue() -> items needing supervisor approval."""
     fn = _optional("decisioning.review", "supervisor_queue")
     if fn is not None:
         return [r if isinstance(r, dict) else r.model_dump() for r in fn()], True
@@ -123,7 +123,7 @@ def supervisor_queue() -> tuple[list[dict], bool]:
 
 
 def replay(entry: dict) -> dict:
-    """TODO(Shardul): decisioning.replay.replay(entry) re-runs the logged recommendation from its feature
+    """decisioning.replay.replay(entry) re-runs the logged recommendation from its feature
     snapshot and model/rule versions and returns {'nba': NBAResponse, 'match': bool}."""
     fn = _optional("decisioning.replay", "replay")
     if fn is None:

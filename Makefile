@@ -88,10 +88,9 @@ tags: ## Regenerate governance/column_tags.yaml from the data dictionary
 contract-check: ## Run the gold contract's quality rules (Q1-Q10) on data/gold/c360_customer.parquet
 	$(UV) python -m contracts.validate
 
-# ---------------------------------------------------------------- Layer 3 (Naman) and Layer 4 (Shardul)
-features: ## TODO(Naman): build offline + online feature store (features/)
-	@if [ -f features/build.py ]; then $(UV) python -m features.build; \
-	else echo "TODO(Naman): features/build.py not written yet (see docs/handoff/glue.md)"; fi
+# ---------------------------------------------------------------- Layer 3 and Layer 4
+features: ## Layer 3: feature list, text insights, offline training set, online store (~1 min)
+	$(UV) python -m features.build
 
 train: ## Layer 4: P(cure in 30 days) + action-response models -> data/models (+ docs/model_card.md)
 	$(UV) python -m models.train
