@@ -77,7 +77,17 @@ def test_registry_round_trip_and_contributions(trained):
 
 
 def test_every_decision_feature_has_a_template():
-    assert set(TEMPLATES) == set(d.decision_features())
+    from models.registry import DERIVED
+
+    assert set(TEMPLATES) == set(d.decision_features()) | set(DERIVED)
+
+
+def test_days_since_open_is_derived_point_in_time():
+    from models.registry import DERIVED
+
+    f = DERIVED["days_since_open"]
+    assert f({"as_of_date": "2026-09-28", "case_open_date": "2026-08-29"}) == 30.0
+    assert f({"as_of_date": "2026-09-28"}) is None  # no open date -> missing, never the wall clock
 
 
 def test_reason_text_is_plain_english():

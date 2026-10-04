@@ -249,7 +249,8 @@ cannot rank actions. Contacts can: every outbound contact records what was tried
 
 | model | file | label | rows | test result |
 |---|---|---|---|---|
-| `cure_30d` | `models/train.py` | cured within 30 days of case open | 103k train / 38k valid / 59k test cases (Layer 3 time split) | AUC 0.889, Brier 0.120 (base 0.189), ECE 0.044; **closed-by-28-Sep subset AUC 0.53** (the open book drives the headline) |
+| `cure_30d` **v2 (production)** | `models/train_v2.py` | cured within 30 days of the decision date (case open + every ~30 days while open) | 290k train / 65k valid decision points (split on as_of: train to 2026-06-28, valid 06-29..07-28) | **snapshot-style hold-out 2026-08-28** (67,664 open cases): AUC 0.9531, Brier 0.0557, ECE 0.037 vs v1 0.9186 / 0.0720 / 0.045 |
+| `cure_30d` v1 (kept on disk) | `models/train.py` | cured within 30 days of case open | 103k train / 38k valid / 59k test cases (Layer 3 time split) | AUC 0.889, Brier 0.120 (base 0.189), ECE 0.044; **closed-by-28-Sep subset AUC 0.53** (the open book drives the headline) |
 | `contact_response` | `models/response.py` | promise or payment on the contact (or via its link / the app) | 422k outbound contacts 2025-01..2026-09-20, features at each contact date | AUC 0.705, Brier 0.093 (base 0.106), ECE 0.009; evening calls AUC 0.80, digital ~0.5 |
 
 - Both are LightGBM + isotonic calibration on the valid split, on the 101 `decision_allowed: yes` Layer 3 features
@@ -259,6 +260,18 @@ cannot rank actions. Contacts can: every outbound contact records what was tried
   push 7.5% (letters record no response and are not modelled).
 - Saved as LightGBM text + JSON calibration under `data/models/<name>/<version>/`, version = content hash;
   `current.json` points at the served one. `docs/model_card.md` is generated from the saved metrics.
+- **Cure model v2 (4 Oct, branch `l4-model-v2`).** v1 was trained only at case open but production scores open cases
+  mid-life. v2 adds decision points while the case is open (case open, then open + h + 30k days, k = 0..5, h = 1..30
+  from a hash of case_id), labels each "cured within 30 days of that as_of", computes features with the same
+  registry over that multi-date spine (`features.definitions.compute_features`, the code behind `compute_for`) and
+  adds `days_since_open` (`models.registry.DERIVED`: as_of - case_open_date; the scorer passes the case's open date
+  with the online-store row, so serving stays point-in-time). 5 LightGBM configs, chosen by valid AUC, isotonic on
+  valid. **Fair evaluation** = every case open on an earlier date, label = cured within 30 days of it: v2 beats v1 on
+  2026-08-28 (AUC 0.9531 vs 0.9186), 2026-08-16 (0.9538 vs 0.9222) and 2026-07-29 (0.9357 vs 0.9075), with lower
+  Brier and ECE, and in every case-age band. Cure dates stop at 2026-09-15, so the 08-28 window is 18 observed days.
+  `make train` runs `models.train_v2 --make-current` after v1 and the response model; it switches `current.json` only
+  if v2 passes the gate (AUC +0.01, calibration not worse). **Revert:** write
+  `{"version": "cure_30d-lgbm-c7a8f5c1d8"}` to `data/models/cure_30d/current.json`.
 
 **Scorer** (`decisioning/scorer.py`, behind `nba.score_actions`):
 
@@ -278,7 +291,8 @@ cannot rank actions. Contacts can: every outbound contact records what was tried
 "SMS payment reminder: 11% chance of a promise or payment (~$5 expected) at $0.01, against offer a payment plan: 18%
 at $2.40"). Then the top-3 TreeSHAP drivers of the response model for the chosen action, in plain English
 (`decisioning/explain.py`: one template per feature; data-freshness features are never shown). `scores`:
-`p_response`, `p_response_best_call`, `p_response_best_digital`, and `p_cure_30d` only in a case's first 30 days.
+`p_response`, `p_response_best_call`, `p_response_best_digital`, and `p_cure_30d` (on every open case with v2; v1
+only in a case's first 30 days).
 `model_version` = `<cure>+<response>`. `feature_snapshot_id` = Layer 3 `fs-1.0.0:<registry hash>:<as_of>|ctx-<hash>`.
 Alternatives carry their own model value.
 
@@ -377,8 +391,8 @@ rows carry the new action's label, cost and value.
 
 - Response labels are immediate (on the contact or via its link). A payment-within-7-days label would value calls
   better.
-- The cure model is trained at case open and served mid-case. More decision points per case (Layer 3 note) would
-  make `p_cure_30d` usable beyond day 30.
+- Done in v2: the cure model now trains on mid-case decision points. Decision points older than ~120 days are rare
+  in the training window, while 10,000 of today's open cases are 121-365 days old.
 - The S-learner is observational: there is no randomised channel test in the data. A real deployment should run
   one (the `no_contact_holdout` cell shows the bank can).
 - The allocation is greedy, and CP-SAT was cut. Approval states live in the decision log, and nothing is actually
