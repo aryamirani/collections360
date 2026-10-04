@@ -44,7 +44,7 @@ make api                 # FastAPI on :8000 (/docs)
 | 2. Insight and NLP | Arya | **Done.** Dev 20/21 with the LLM (gpt-oss-120b on DeepInfra), 17/21 offline. p50 ~4.5 s / p95 ~10 s. Per-role rules. `submission/benchmark_answers.csv` covers all 35 questions |
 | Glue: governance, contract, API, app, CI | Arya | **Done.** Placeholders wired for Naman and Shardul |
 | 3. Feature Store (structured + text features, one definition, parity test) | Naman (built in Arya's session) | **Done.** 107 features (6 safeguard-only), training set 367k cases, SQLite online store (96k open cases), parity 0 mismatches, rule-based text extraction. `make features` (~60 s). Notes: `docs/handoff/layer3_features.md` |
-| 4. Models and Decisioning (guardrail, hardship safeguard, model, NBA + explanations, human review, backtest) | Shardul (built in Arya's session) | **Part 1 done:** 24 contact rules + 7 hardship rules with citations, monotone safeguard (0 violations / 2,695 pairs), rule-based `recommend()` live in the app (~0.2 s). **Part 2 in progress:** model, nightly plan, review, replay, kill-switch, backtest, fairness. Notes: `docs/handoff/layer4_decisioning.md` |
+| 4. Models and Decisioning (guardrail, hardship safeguard, model, NBA + explanations, human review, backtest) | Shardul / Naman | **Done.** Part 1: 24 contact + 7 hardship rules with citations, monotone safeguard. Part 2 (Naman): calibrated LightGBM P(cure 30d) + action-response model, SHAP reasons, nightly plan under capacity (`make nba`), team-lead/supervisor queues, replay (40/40), kill-switch, backtest + fairness (`docs/model_card.md`, `docs/backtest_report.md`, `docs/fairness_report.md`). Run `make train` after bootstrap (models aren't committed, ~40 s) |
 
 ## 2. Rules (non-negotiable)
 
@@ -192,6 +192,10 @@ Brief: `PLAN.md` §6 "Layer 4". Interface contract: `docs/handoff/glue.md` §6. 
 
 ## 9. Log (newest first)
 
+- **4 Oct ~06:15.** Layer 4 part 2 is done (Naman's commits 03:57–04:36).
+  - Local `make train` (~40 s) + `make nba` (~3 min) work; the demo card now shows model scores and reasons.
+  - Data release `data-v1` is being republished: gold changed (text hardship + name casing), identity unchanged. **After it lands, run `make data-pull` to get the new gold** (the stamp check re-downloads only the changed groups).
+  - **Next:** full demo walkthrough, README update, deck + video script, then the 19:00 benchmark run.
 - **4 Oct ~06:20.** DQ register gained 22 entries (DQ-059–080) for format issues the identity standardiser already fixes: phones not in E.164, postal formats, name order, masked card phones, all-caps names. All counts are computed from bronze. Gold re-cases all-caps display names (23,117). Gold was rebuilt; contract checks pass; 560 tests pass. Gold changed again, so the data release must be republished at the end.
 - **4 Oct ~03:50.** Layer 4 part 1 done (542 tests pass). The guardrail normalises legacy `province_code` values in gold ('PQ', 'Quebec', 'Ont.'), which would otherwise skip Québec rules. Part 2 started.
 - **4 Oct ~03:30.** Layer 3 text hardship is joined into gold (N8): +5,410 customers flagged from notes/calls with evidence quotes; `cease_requested_text` is a review-only flag. Contract Q1–Q10 pass. **The gold data release still needs republishing (`make data-push`) after Layer 4's final changes.**
