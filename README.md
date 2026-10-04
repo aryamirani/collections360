@@ -175,8 +175,6 @@ Actions runs the tests, with the governance and API tests blocking.
 | Arya Mirani | Layer 1 (bronze, silver, identity resolution, gold, DQ report, drift monitor, data contract), Layer 2 (scope guard, NL to SQL, RAG, roles, benchmark runner), Layer 3 (feature store, text extraction), the Layer 4 guardrail and hardship safeguard, governance, API, app shell, CI, data release tooling |
 | Naman Aggarwal | Layer 4 models and decisioning (cure and action-response models, value scorer and reasons, nightly plan under capacity, review queues, replay, kill-switch, backtest, fairness), the team lead, supervisor and audit pages, and a full rebuild from a fresh clone as a reproducibility check |
 
-Shardul Joshi was part of the team for the phase 1 design.
-
 ## Repository layout
 
 | Path | What |
