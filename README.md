@@ -150,7 +150,13 @@ Next Best Action: what to do, which channel, when, and why. Notes: `docs/handoff
 - **Claude Code (Anthropic)** was used as the coding assistant to plan and build Layers 1 and 2, the Layer 3 feature store, the Layer 4 guardrail and hardship safeguard, the governance, API and app glue, the data tooling and this documentation. It wrote and ran code, dbt models, tests and the diagram script under Arya's direction. Every change was reviewed by the team before commit, and each person committed their own work under their own GitHub account. Commits carry no AI attribution lines; the use is disclosed here instead.
 - **LLM at runtime (Layer 2):** `openai/gpt-oss-120b-Turbo` on DeepInfra (OpenAI-compatible API) for routing when the rules aren't confident, NL to SQL, document answers and call summaries. Responses are cached on disk and spend is capped (`LLM_BUDGET_USD`). The Anthropic API is supported as an alternative provider. Without any key the system falls back to rules and certified-metric templates (dev score 17/21 offline vs 20/21 with the LLM).
 - **No AI was used to hand-edit benchmark answers.** `submission/benchmark_answers.csv` is produced only by `eval/run_benchmark.py`.
-- **TODO (Naman):** AI tools used for Layer 3 (feature store, text extraction) and for what.
+- **Layer 4 part 2 (Naman):** Claude Code (Anthropic) was the coding assistant in Naman's session. It built and ran
+  the cure and action-response models, the value scorer and SHAP reason templates, the set-based context loader,
+  the nightly plan with capacity allocation, the team-lead and supervisor queues, replay, the kill-switch, the
+  backtest and fairness reports, and their app pages and tests, all on the full data. A second pass used
+  multi-agent code review to look for defects before the freeze. There is **no LLM on the decision path**: the
+  models are LightGBM, the reasons are fixed templates over TreeSHAP values, and the guardrail and safeguard are
+  rules. Layer 3 text extraction is rule-based, with no LLM at runtime.
 - **TODO (Shardul):** AI tools used for Layer 4 (models, optimiser, explanations) and for what.
 
 ## Who built what
