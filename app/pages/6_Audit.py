@@ -127,6 +127,21 @@ with tab_fair:
         v = json.loads(p.read_text())["version"]
         return json.loads((models_dir() / name / v / "meta.json").read_text())
 
+    def _eval(m: dict) -> tuple[str, dict]:
+        """The model's out-of-sample evaluation: v1 models keep a `test` split; v2 keeps snapshot hold-outs
+        (latest first), with this model's own scores under its version key."""
+        mt = m.get("metrics") or {}
+        if "test" in mt:
+            return "test", mt["test"]
+        hold = mt.get("holdouts") or {}
+        if hold:
+            snap = max(hold)
+            h = hold[snap]
+            mine = h.get("v2") or next((v for k, v in h.items() if isinstance(v, dict) and "auc" in v
+                                        and k != "v1"), None) or h.get("v1") or {}
+            return f"hold-out {snap}", mine
+        return "valid", mt.get("valid") or {}
+
     cure, resp = _meta("cure_30d"), _meta("contact_response")
     st.markdown("**Models in service** (`docs/model_card.md`)")
     if cure is None:
@@ -135,27 +150,34 @@ with tab_fair:
         rows = []
         for m in (cure, resp):
             if m:
-                t = m["metrics"]["test"]
-                rows.append({"model": m["name"], "version": m["version"], "test AUC": t["auc"], "Brier": t["brier"],
-                             "Brier (base rate)": t["brier_base_rate"], "ECE": t["ece"],
+                label, t = _eval(m)
+                rows.append({"model": m["name"], "version": m["version"], "evaluated on": label,
+                             "AUC": t.get("auc"), "Brier": t.get("brier"),
+                             "Brier (base rate)": t.get("brier_base_rate"), "ECE": t.get("ece"),
                              "features": len(m["features"])})
         st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
-        cal = pd.DataFrame(cure["metrics"]["test"]["calibration"])
-        try:
-            import plotly.graph_objects as go
+        label, t = _eval(cure)
+        cal = pd.DataFrame(t.get("calibration") or [])
+        if len(cal):
+            try:
+                import plotly.graph_objects as go
 
-            fig = go.Figure([go.Scatter(x=cal["p_mean"], y=cal["observed"], mode="lines+markers", name="test"),
-                             go.Scatter(x=[0, 1], y=[0, 1], mode="lines", name="perfect",
-                                        line={"dash": "dot", "color": "#999"})])
-            fig.update_layout(height=280, margin={"l": 10, "r": 10, "t": 30, "b": 10},
-                              title="P(cure within 30 days): calibration on test", xaxis_title="predicted",
-                              yaxis_title="observed")
-            st.plotly_chart(fig, width="stretch")
-        except ImportError:
-            st.dataframe(cal, hide_index=True)
-        st.caption("Test AUC needs context: many test-month cases are still open (cure = 0) and the features "
-                   f"separate that open book; among cases closed by 28 Sep the AUC is "
-                   f"{cure['metrics']['test_closed_by_snapshot']['auc']}.")
+                fig = go.Figure([go.Scatter(x=cal["p_mean"], y=cal["observed"], mode="lines+markers", name=label),
+                                 go.Scatter(x=[0, 1], y=[0, 1], mode="lines", name="perfect",
+                                            line={"dash": "dot", "color": "#999"})])
+                fig.update_layout(height=280, margin={"l": 10, "r": 10, "t": 30, "b": 10},
+                                  title=f"P(cure within 30 days): calibration ({label})", xaxis_title="predicted",
+                                  yaxis_title="observed")
+                st.plotly_chart(fig, width="stretch")
+            except ImportError:
+                st.dataframe(cal, hide_index=True)
+        closed = (cure.get("metrics") or {}).get("test_closed_by_snapshot")
+        if closed:
+            st.caption("Test AUC needs context: many test-month cases are still open (cure = 0) and the features "
+                       f"separate that open book; among cases closed by 28 Sep the AUC is {closed['auc']}.")
+        else:
+            st.caption("Evaluated on a snapshot-style hold-out: cases open at the hold-out date, scored mid-case the "
+                       "way they are served (see `docs/model_card.md`).")
 
     fair_p = models_dir() / "fairness.json"
     st.markdown("**Fairness** (offline, model risk view, aggregates only; `docs/fairness_report.md`)")
