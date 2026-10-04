@@ -19,8 +19,10 @@ Needs `uv` (Python 3.12 is installed by `uv`; do not use the system Python), `ma
 gh repo clone aryamirani/collections360 && cd collections360
 gh auth login            # once, if you are not already signed in: needed to pull the prebuilt data release
 make bootstrap           # env + raw data + prebuilt gold/identity/dq + local silver + Layer 2 cache
-cp .env.example .env     # then set ANTHROPIC_API_KEY (Layer 2 LLM path, Layer 3 text extraction)
-make test                # ~170 tests; data-dependent ones skip when the data is absent
+cp .env.example .env     # optional: DEEPINFRA_API_KEY or ANTHROPIC_API_KEY for Layer 2's LLM path
+make train               # Layer 4 models (~40 s; model files are not committed)
+make nba                 # Layer 4 nightly plan for every open case (~3 min)
+make test                # ~560 tests; data-dependent ones skip when the data is absent
 make app                 # Streamlit on http://localhost:8501 (pick a role in the sidebar)
 make api                 # FastAPI on http://localhost:8000 (interactive docs at /docs)
 make benchmark           # answer every benchmark question -> submission/benchmark_answers.csv
@@ -41,7 +43,7 @@ make score-dev           # score those answers against the dev gold answers
 - If the release is not reachable, `make bootstrap` falls back to `make rebuild`: everything from raw in about 25 min on an 8 GB laptop (bronze, profile, identity, dbt silver and gold, DQ report). Prefer the published identity and gold so everyone shares the same `golden_customer_id`s.
 - Memory: the dev machine has 8 GB, so DuckDB is capped at 3 GB or less and 4 threads or fewer. dbt must run from the repo root (`uv run dbt build --project-dir dbt --profiles-dir dbt`).
 - "Today" is the snapshot date **2026-09-28** everywhere, never the wall clock.
-- Without `ANTHROPIC_API_KEY`, Layer 2 still answers using rules and certified templates (17/21 on the dev set). With the key it uses the LLM router, NL to SQL and answer summaries.
+- Without an LLM key, Layer 2 still answers using rules and certified templates (17/21 on the dev set). With a key (DeepInfra or Anthropic) it uses the LLM router, NL to SQL and answer summaries (20/21). Layers 1, 3 and 4 use no LLM at all.
 
 ## Architecture overview
 
@@ -65,27 +67,41 @@ Raw to curated to golden C360 in code: `ingest/` (bronze), `dbt/` (silver and go
 - **Data quality.** A register of **58 checks** (45 with findings, 13 checked with no rows), each with the number of records affected and how it was handled, rendered to `docs/data_quality_report.md` straight from the pipeline counts. Examples: 1,255,152 snapshot dates in non-ISO formats (all parsed), 1,005,143 missing DPD values (8.0%), 461,396 bucket-versus-DPD mismatches (buckets recomputed), 156,837 deposit CIFs that lost leading zeros (re-padded), 127,526 duplicate contacts (quarantined), 9,918 shifted bureau columns (repaired).
 - **Drift monitor:** our own PSI on row counts, null rates and distributions; see `docs/drift_report.md`.
 
-### Layer 2: Insight and NLP (Arya) — built, LLM runs pending the API key
+### Layer 2: Insight and NLP (Arya) — built
 
 `insight.answer(question, role)` never raises and returns an answer card. Notes: `docs/handoff/layer2_insight.md`.
 
 - Scope guard (hard rules, then an LLM router, then a heuristic fallback) with refusal reasons: legal advice, protected grounds and their proxies (FSA and postal breakdowns), bulk PII, write actions, out of scope.
 - Editable intent chips, then **certified metrics** (14 of 15 metrics compile deterministically from the intent) or **LLM NL to SQL** (plan, SQL, retry on error), then a **sqlglot validator** (one SELECT, approved views only, no blocked columns, LIMIT), per-role views, small-group suppression (k = 5), and the answer card (number or table, SQL shown, sources, freshness, grounded summary, follow-ups).
 - BM25 policy RAG with gold-style citations (`POL-COLL-001 §5.2`), current document versions only, and a case look-up over call transcripts with names and phones masked.
-- **Offline dev score without any LLM: 17/21 overall, 5/8 on the held-out questions;** all 12 dev gold SQL statements reproduce exactly. The LLM path is tested with a mock but has not made a real call yet, because it needs `ANTHROPIC_API_KEY` (a full run is estimated at $1 to $2).
+- **Dev score 20/21 with the LLM (7/8 on held-out questions), 17/21 with no LLM;** all 12 dev gold SQL statements reproduce exactly. The one miss has the right numbers but a different period label. Typical answer time is about 5 s (p95 about 10 s). All 35 released questions are answered in `submission/benchmark_answers.csv`.
+- Per-role rules from `governance/roles.yaml`: analysts get aggregates only, agents only their own queue, model risk may read protected attributes in aggregate for fairness analysis, and decision-style questions on protected grounds are refused for everyone.
 
 ### Governance, API, app and CI (Arya) — built
 
 - **1,419 columns tagged** in `governance/column_tags.yaml`: 18 protected, 47 proxies, **65 blocked from decisions**. Seven roles in `governance/roles.yaml` with masked per-role secure views. CI blocks the build if a protected attribute or proxy reaches a feature list or the gold C360.
 - FastAPI (`api/`: `/c360`, `/ask`, `/nba`, `/steward`, `/decisions`, `/replay`, governance endpoints), a six-page Streamlit app (`app/`: agent desktop, team lead, supervisor, data steward, analyst, audit), a decision log, and GitHub Actions CI.
 
-### Layer 3: Feature Store (Naman) — in progress (Naman)
+### Layer 3: Feature Store — built
 
-Structured features from history tables as of the decision date, text features from agent notes and call transcripts (LLM extraction, evaluated on the organisers' 500 public labels), one feature definition for training and serving with an offline Parquet store, an online SQLite store and a parity test. The interface is fixed in `docs/handoff/glue.md` §5 and `HANDOFF.md` §5 (`features/feature_list.yaml`, `data/features/text_insights.parquet`).
+One feature definition for training and serving (`features/definitions.py`), a point-in-time offline store and a SQLite online store. Notes: `docs/handoff/layer3_features.md`.
 
-### Layer 4: Models and Decisioning (Shardul) — in progress (Shardul)
+- **107 features** in 7 families (delinquency, payments, cash flow, bureau, promises, contactability, text). 101 are usable in decisions and 6 hardship-derived ones are `safeguard_only`. Every feature reads only data from before its as-of date, and no protected or proxy column (CI checks `features/feature_list.yaml`).
+- **Training set:** 367,229 cases (one row per case at case open), label `cure_30d`, time split train 2025-01 to 2026-04, valid 2026-05 to 06, test 2026-07 to 08.
+- **Online store:** 96,000 open cases as of 2026-09-28, about 0.1 ms per lookup. **Parity test:** 200 open cases × 107 features recomputed offline match the online store with 0 mismatches.
+- **Text features** from 760,594 agent notes and 25,000 call transcripts: hardship with an exact evidence quote, promise amount and date, dispute, complaint, cease request, sentiment. They are rule-based (no LLM cost) and handle English and French. On the organisers' 500 public labels, hardship precision and recall are 0.99 to 1.00, against 0.73 to 0.93 precision and 0.40 to 0.93 recall for a keyword baseline. *These numbers are in-sample: the rules were written while looking at those labels.*
+- Text hardship flows into the gold C360 as safeguard evidence: 5,410 customers are flagged from notes and calls only, and a text cease request becomes a review flag, never an automatic block.
 
-Policy guardrail, hardship safeguard (can only lower pressure), LightGBM models, optimiser, explanation cards, human review, backtest and fairness tests. The interface is fixed in `docs/handoff/glue.md` §6 and `HANDOFF.md` §6 (`decisioning/nba.py: recommend(case_id, as_of)`); the API and agent desktop already call it and show a placeholder until it exists.
+### Layer 4: Models and Decisioning — built
+
+Next Best Action: what to do, which channel, when, and why. Notes: `docs/handoff/layer4_decisioning.md`, `docs/model_card.md`, `docs/backtest_report.md`, `docs/fairness_report.md`.
+
+- **Policy guardrail:** 24 versioned contact rules (`governance/policy_rules/contact_rules.yaml`, owner Compliance), each citing the current policy section. They cover stays and insolvency, deceased, representatives, disputes, consents, permitted local hours, Sundays and holidays, the 3-calls-in-7-days cap, voicemail, contact at work and French service. The do-not-call list and email marketing consent are explicitly *not* blockers. Each decision carries a full rule trace.
+- **Hardship safeguard:** 7 rules. Financial hardship limits a case to supportive actions, checks hardship-programme eligibility, routes to a specialist and requires approval. A property test over 2,695 counterfactual pairs found **0 cases where hardship raised pressure**.
+- **Models:** calibrated LightGBM P(cure within 30 days) on 101 features (AUC 0.80 valid; 0.89 test, inflated by still-open cases; 0.53 on test cases already closed). An action-response model ranks the allowed actions by expected recovery net of channel cost. Every decision gets three plain-English reasons from TreeSHAP. There is no LLM on the decision path.
+- **Human review:** agents accept, modify or reject with a reason. The nightly plan for all 96,000 open cases (`make nba`) is allocated under channel and agent capacity, and automated messages are held until a team lead approves. Supervisors approve hardship plans, settlements, legal and stop-contact. Every decision is logged and can be replayed (40/40 identical). A kill-switch reverts to the incumbent strategy.
+- **Backtest on today's book (96,000 open cases):** 71.6% of the incumbent's recommendations would break a contact rule or the hardship safeguard, against 0 for Collections360. Mean pressure falls from 2.46 to 0.70 (2.58 to 0.45 on hardship cases), and contact cost today from $118k to $78k. **No cure-rate lift can be claimed yet:** the randomised strategy cells cure at statistically similar rates. That is what a live randomised trial (design §Business value) would measure.
+- **Fairness (offline, model risk only):** pressure gaps and disparate-impact ratios by protected group, compared with the incumbent. Marital status and vulnerability are flagged for review; the gaps come from the hardship safeguard lowering pressure.
 
 ## Repo map
 
@@ -100,7 +116,8 @@ Policy guardrail, hardship safeguard (can only lower pressure), LightGBM models,
 | `governance/` | column tags, roles, secure views, CI checks |
 | `contracts/` | gold data contract `c360_customer.yaml` and its validator |
 | `api/`, `app/` | FastAPI service and Streamlit app |
-| `features/`, `decisioning/` | Layer 3 and Layer 4 (in progress, Naman and Shardul) |
+| `features/` | Layer 3: feature registry, point-in-time spine, offline and online stores, text extraction |
+| `decisioning/`, `models/` | Layer 4: guardrail, hardship safeguard, scorer, explanations, nightly plan, review queues, replay; model training, backtest, fairness |
 | `scripts/` | data bundle tooling for the GitHub release |
 | `tests/` | unit, governance blocker and API tests |
 | `docs/` | architecture diagram, DQ report, handoff notes |
@@ -123,14 +140,14 @@ Policy guardrail, hardship safeguard (can only lower pressure), LightGBM models,
 | Layer 2 LLM: `openai/gpt-oss-120b-Turbo` via DeepInfra (OpenAI-compatible), not Claude Sonnet; Anthropic is still supported if `ANTHROPIC_API_KEY` is set | Cost and latency. We had a small DeepInfra budget (~$4). gpt-oss scored 6/6 on our latency probe at 0–7 s; DeepSeek-V4-Flash and Llama-3.3-70B took 12–60 s on the provider. A disk cache and a hard spend cap keep runs cheap; full dev run 20/21. |
 | The data-residency question is closed. | The data is synthetic and the organisers allow any API. |
 | Gold buckets are recomputed from DPD (31,659 repairs), and gold hardship takes the most protective of case, programme and recent-contact signals. | DPD missing and bucket mismatches are planted traps. The most protective hardship value can only lower pressure. |
-| Text extractor is evaluated on the organisers' 500 public labels. Text features come from notes and call transcripts, not voice WAVs. *(in progress, Naman)* | Faster and comparable across teams. Acoustic features could proxy protected attributes. |
-| Feature store, models and optimiser follow the design (Feast, LightGBM, OR-Tools); any substitutions are listed in `PLAN.md` §3. *(in progress, Naman and Shardul)* | To be confirmed by the layer owners when they finish. |
+| Text extraction is **rule-based**, not an LLM batch, and is evaluated on the organisers' 500 public labels. Text features come from notes and call transcripts, not voice WAVs. | No LLM cost or latency, deterministic, and it reuses Layer 2's transcript extractor. Acoustic features could proxy protected attributes. |
+| **Our own feature registry** with a Parquet offline store and a SQLite online store, instead of Feast. LightGBM as designed. **Greedy allocation** under capacity instead of OR-Tools, and **our own fairness metrics** instead of Fairlearn. | Feast, OR-Tools and Fairlearn were heavy or version-fragile for the time available. The registry keeps Feast's concepts (entities, owner, sensitivity, `decision_allowed`), and the parity test proves train = serve. |
 
 ## AI tools used
 
-> **TODO (team, before the 6 PM IST submission):** read this section and correct anything that is wrong. Naman and Shardul: add the tools you used in Layers 3 and 4 and what you used them for.
+> **TODO (team, before the 9 PM IST submission):** read this section and correct anything that is wrong. Naman and Shardul: add the tools you used and what you used them for.
 
-- **Claude Code (Anthropic)** was used as the coding assistant to plan and build Layers 1 and 2, the governance, API and app glue, the data tooling and this documentation. It wrote and ran code, dbt models, tests and the diagram script under Arya's direction. Every change was reviewed by the team before commit, and each person committed their own work under their own GitHub account. Commits carry no AI attribution lines; the use is disclosed here instead.
+- **Claude Code (Anthropic)** was used as the coding assistant to plan and build Layers 1 and 2, the Layer 3 feature store, the Layer 4 guardrail and hardship safeguard, the governance, API and app glue, the data tooling and this documentation. It wrote and ran code, dbt models, tests and the diagram script under Arya's direction. Every change was reviewed by the team before commit, and each person committed their own work under their own GitHub account. Commits carry no AI attribution lines; the use is disclosed here instead.
 - **LLM at runtime (Layer 2):** `openai/gpt-oss-120b-Turbo` on DeepInfra (OpenAI-compatible API) for routing when the rules aren't confident, NL to SQL, document answers and call summaries. Responses are cached on disk and spend is capped (`LLM_BUDGET_USD`). The Anthropic API is supported as an alternative provider. Without any key the system falls back to rules and certified-metric templates (dev score 17/21 offline vs 20/21 with the LLM).
 - **No AI was used to hand-edit benchmark answers.** `submission/benchmark_answers.csv` is produced only by `eval/run_benchmark.py`.
 - **TODO (Naman):** AI tools used for Layer 3 (feature store, text extraction) and for what.
@@ -140,6 +157,6 @@ Policy guardrail, hardship safeguard (can only lower pressure), LightGBM models,
 
 | Person | Built |
 |---|---|
-| **Arya Mirani** | Layer 1 (bronze, silver, identity resolution, gold, DQ report, data contract), Layer 2 (scope guard, NL to SQL, RAG, benchmark runner), governance, API, Streamlit shell, CI, data bundle, docs |
-| **Naman Aggarwal** | Layer 3: feature store (structured and text features, offline and online stores, parity test, LLM text extraction) — in progress |
-| **Shardul Joshi** | Layer 4: models and decisioning (guardrail, hardship safeguard, models, optimiser, explanations, human review, backtest) — in progress |
+| **Arya Mirani** | Layer 1 (bronze, silver, identity resolution, gold, DQ report, drift monitor, data contract), Layer 2 (scope guard, NL to SQL, RAG, roles, benchmark runner), Layer 3 (feature store, text extraction), Layer 4 policy guardrail and hardship safeguard, governance, API, Streamlit shell, CI, data bundle, docs |
+| **Naman Aggarwal** | Layer 4 models and decisioning: cure and action-response models, scorer and SHAP reasons, nightly plan under capacity, team-lead and supervisor queues, replay, kill-switch, backtest, fairness report, app pages for them |
+| **Shardul Joshi** | TODO (team): fill in |
