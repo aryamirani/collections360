@@ -95,6 +95,7 @@ features: ## Layer 3: feature list, text insights, offline training set, online 
 train: ## Layer 4: P(cure in 30 days) + action-response models -> data/models (+ docs/model_card.md)
 	$(UV) python -m models.train
 	$(UV) python -m models.response
+	$(UV) python -m models.train_v2 --make-current
 
 nba: ## Layer 4: decide every open case + greedy plan under capacity -> data/decisions/nightly_plan_<as_of>.parquet
 	$(UV) python -m decisioning.nightly

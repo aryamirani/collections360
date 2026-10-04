@@ -77,7 +77,17 @@ def test_registry_round_trip_and_contributions(trained):
 
 
 def test_every_decision_feature_has_a_template():
-    assert set(TEMPLATES) == set(d.decision_features())
+    from models.registry import DERIVED
+
+    assert set(TEMPLATES) == set(d.decision_features()) | set(DERIVED)
+
+
+def test_days_since_open_is_derived_point_in_time():
+    from models.registry import DERIVED
+
+    f = DERIVED["days_since_open"]
+    assert f({"as_of_date": "2026-09-28", "case_open_date": "2026-08-29"}) == 30.0
+    assert f({"as_of_date": "2026-09-28"}) is None  # no open date -> missing, never the wall clock
 
 
 def test_reason_text_is_plain_english():
@@ -88,3 +98,19 @@ def test_reason_text_is_plain_english():
     assert "less likely" in r[1].text and r[1].contribution == -0.2
     assert feature_text("prior_cure_rate", None) is None  # no history -> no reason
     assert feature_text("cease_request_text", 0) is None
+
+
+def test_served_cure_model_is_governed():
+    """The model current.json serves (v1 or v2) uses only `yes` registry features plus the derived case age."""
+    from models.registry import DERIVED, clear_cache, load_model
+    from models.train import check_governance
+
+    clear_cache()
+    m = load_model("cure_30d")
+    if m is None:
+        pytest.skip("no trained cure model (CI / fresh clone)")
+    registry_feats = [f for f in m.features if f not in DERIVED]
+    check_governance(registry_feats)
+    assert set(m.features) - set(registry_feats) <= set(DERIVED)
+    p = m.predict({"as_of_date": "2026-09-28", "case_open_date": "2026-09-01", "product": "card"})
+    assert p.shape == (1,) and 0 < p[0] < 1
