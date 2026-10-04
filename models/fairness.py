@@ -44,7 +44,7 @@ MIN_GROUP_FOR_RATIO = 100
 
 def _protected(gids: list[str]) -> pd.DataFrame:
     """Protected attributes per golden customer, read through the model_risk secure view (survivor CRM record)."""
-    from governance.views import role_connection, role_policy
+    from governance.views import role_connection, role_policy, qliteral
 
     k = int(role_policy("model_risk").get("min_group_size") or 10)
     con = role_connection("model_risk", {"customers": (REPO / "data" / "silver" / "customers.parquet").as_posix()})
@@ -57,7 +57,7 @@ def _protected(gids: list[str]) -> pd.DataFrame:
                    CASE WHEN c.household_size IS NULL THEN NULL WHEN c.household_size >= 4 THEN '4+'
                         ELSE CAST(c.household_size AS VARCHAR) END AS household_band,
                    c.newcomer_program_flag, c.accessibility_needs_flag, c.vulnerability_flag
-            FROM read_parquet('{c360}') g JOIN customers c ON c.crm_customer_id = g.survivor_crm_customer_id
+            FROM read_parquet({qliteral(c360)}) g JOIN customers c ON c.crm_customer_id = g.survivor_crm_customer_id
             WHERE g.golden_customer_id IN (SELECT golden_customer_id FROM _g)""").df()
     finally:
         con.close()
