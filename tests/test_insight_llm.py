@@ -375,3 +375,14 @@ def test_control_characters_in_strings_need_no_repair(env):
     env["replies"].append(_reply('{"answer": "line one\nline two", "score": null, "tags": []}'))
     out = llm.structured_call("s", "q-newline", Plan)
     assert out.answer == "line one\nline two" and len(env["requests"]) == 1
+
+
+@pytest.mark.skipif(not (config.RAW_DATA / "collections_cases.csv").exists(), reason="release data not present")
+def test_link_rules_only_for_link_questions():
+    from insight import nl2sql, roles
+
+    acc = roles.Access("analyst")
+    plain = nl2sql.system_prompt(acc, "What is the cure rate by queue in July 2026?")
+    link = nl2sql.system_prompt(acc, "What share of payment links sent by SMS were clicked in September 2026?")
+    assert "payment_link_id IS NOT NULL" in link[0] and "payment_link_id IS NOT NULL" not in plain[0]
+    assert plain[0] == nl2sql.system_prompt(acc)[0]  # other questions keep the exact cached prompt

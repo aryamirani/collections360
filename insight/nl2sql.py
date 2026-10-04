@@ -183,6 +183,16 @@ certified for X achieve a higher Y"). Then:
   leaves one group), and never filter on the outcome being measured or on open cases (outcome IS NULL): cured cases are closed.
 - Return one row per compared group: the rate and the number of assignments."""
 
+# Added only for questions about message links / clicks (same reason as the effect rules: other prompts stay cached).
+LINK_QUESTION = re.compile(r"\b(links?|click\w*)\b", re.IGNORECASE)
+LINK_RULES = """## Message links and clicks (contact_history)
+- A payment link was sent when contact_history.payment_link_id IS NOT NULL (the dictionary's "Payment link"). The SMS
+  template (sms_template_id) is NOT a link marker: reminder templates are also sent without a link.
+- "Payment links sent by <channel>" = outbound contacts on that channel (coalesce(channel_v2, channel)) with
+  payment_link_id IS NOT NULL. "Clicked" = link_clicked_flag (link_click_ts is when). "Paid via the link" = link_payment_flag.
+- A click rate is clicked links / links sent, over the same rows. Prefer clicks over email opens (opens are inflated
+  by privacy proxies)."""
+
 SYSTEM_HEAD = """You write DuckDB SQL for Maple Bank's collections analytics assistant. Analysts ask questions in plain English;
 you return a plan (intent chips) and ONE read-only DuckDB SELECT over the tables below. The tables are views with the
 release table names. Results are shown to analysts and scored against reference answers, so follow the business
@@ -212,12 +222,14 @@ def system_prompt(access: roles.Access | None = None, question: str | None = Non
     the schema text omits the columns the role may not query."""
     access = access or roles.current()
     effect = bool(question and EFFECT_QUESTION.search(question))
-    key = roles.schema_profile(access) + ("+effect" if effect else "")
+    link = bool(question and LINK_QUESTION.search(question))
+    key = roles.schema_profile(access) + ("+effect" if effect else "") + ("+link" if link else "")
     if key not in _SYSTEM_CACHE:
         _SYSTEM_CACHE[key] = [
             SYSTEM_HEAD + "\n\n" + RULES + "\n\n" + metric_catalog_text() + "\n\n" + _code_lookups_text()
             + "\n\n" + EXAMPLES + "\n\n## Schema\n" + full_schema_text(access.role)
             + ("\n\n" + EFFECT_RULES.replace("'snapshot'", "'" + config.SNAPSHOT_ISO + "'") if effect else "")
+            + ("\n\n" + LINK_RULES if link else "")
         ]
     return _SYSTEM_CACHE[key]
 
