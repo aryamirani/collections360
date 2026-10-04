@@ -1,176 +1,194 @@
 # Collections360
 
-**Team TooManyCooks** (Naman Aggarwal, Arya Mirani) for the CIBC Hackathon build phase, on the Maple Bank synthetic dataset.
+Team TooManyCooks (Naman Aggarwal, Arya Mirani). CIBC Hackathon build phase, on the Maple Bank synthetic dataset.
 
-## Pitch
+Collections agents work from five systems that share no customer key, so one person looks like five customers and
+nobody can say why a call was or was not made. Collections360 builds one trusted customer view (a golden C360 over
+1,017,474 people, matched across CRM, cards, lending, core banking and collections with a confidence on every link),
+answers plain-English questions over it with the SQL or sources shown, and recommends a next best action for every
+open case with a plain-English reason. A policy guardrail runs first, a hardship safeguard can only lower pressure,
+a person reviews anything that affects a customer, and protected attributes never enter a decision (a CI test
+enforces it).
 
-Collections agents work from five systems that share no customer key, so the same person looks like five different customers and nobody can say why a call was or was not made. Collections360 builds one trusted customer view (a golden C360 over 1,017,474 people, matched across CRM, cards, lending, core banking and collections with a confidence on every link), lets staff ask plain-English questions of it with the SQL or sources shown and out-of-scope questions refused, and turns it into a Next Best Action for each open case with a plain-English reason. A hard policy guardrail comes first, a hardship safeguard can only lower pressure, and a human can review anything that affects a customer. Protected attributes and their proxies never enter a decision, and a CI test enforces it.
+| Submission item | Where |
+|---|---|
+| Code | this repository |
+| Run instructions, design changes, AI tools | this README |
+| Architecture diagram | [`docs/architecture.png`](docs/architecture.png), [`docs/architecture.pdf`](docs/architecture.pdf) |
+| C360 data contract (from DC-COLL-001) | [`contracts/c360_customer.yaml`](contracts/c360_customer.yaml) |
+| Data quality report | [`docs/data_quality_report.md`](docs/data_quality_report.md) |
+| Benchmark answers | [`submission/benchmark_answers.csv`](submission/benchmark_answers.csv) |
+| Phase 1 design, pitch deck | [`TooManyCooks_SystemDesign.pdf`](TooManyCooks_SystemDesign.pdf), [`docs/Collections360_pitch_deck.pdf`](docs/Collections360_pitch_deck.pdf) |
+| Model, backtest and fairness reports | [`docs/model_card.md`](docs/model_card.md), [`docs/backtest_report.md`](docs/backtest_report.md), [`docs/fairness_report.md`](docs/fairness_report.md) |
 
-- Design document: [`TooManyCooks_SystemDesign.pdf`](TooManyCooks_SystemDesign.pdf)
-- Build plan and work split: [`PLAN.md`](PLAN.md). Living handoff and status board: [`HANDOFF.md`](HANDOFF.md). Per-area notes: [`docs/handoff/`](docs/handoff/)
-- Data quality report (generated from pipeline counts): [`docs/data_quality_report.md`](docs/data_quality_report.md)
-- Gold data contract: [`contracts/c360_customer.yaml`](contracts/c360_customer.yaml)
+## How to run
 
-## Quickstart
-
-Needs `uv` (Python 3.12 is installed by `uv`; do not use the system Python), `make`, and the GitHub CLI `gh` (the repo is private and the prebuilt data lives in a release).
+Needs `uv` (it installs Python 3.12), `make` and the GitHub CLI `gh` (the prebuilt data is a release asset of this
+private repository).
 
 ```bash
 gh repo clone aryamirani/collections360 && cd collections360
-gh auth login            # once, if you are not already signed in: needed to pull the prebuilt data release
-make bootstrap           # env + raw data + prebuilt gold/identity/dq + local silver + Layer 2 cache
-cp .env.example .env     # optional: DEEPINFRA_API_KEY or ANTHROPIC_API_KEY for Layer 2's LLM path
-make features            # Layer 3 feature store: training set, online store, text insights (~1 min)
-make train               # Layer 4 models (~40 s; model files are not committed)
-make nba                 # Layer 4 nightly plan for every open case (~3-5 min)
-make backtest fairness   # optional: regenerate docs/backtest_report.md and docs/fairness_report.md
-make test                # ~560 tests; data-dependent ones skip when the data is absent
-make app                 # Streamlit on http://localhost:8501 (pick a role in the sidebar)
-make api                 # FastAPI on http://localhost:8000 (interactive docs at /docs)
-make benchmark           # answer every benchmark question -> submission/benchmark_answers.csv
-make score-dev           # score those answers against the dev gold answers
+gh auth login            # once: needed to pull the prebuilt data release
+make bootstrap           # environment, raw data, prebuilt gold/identity/DQ, local silver, Layer 2 cache
+cp .env.example .env     # optional: DEEPINFRA_API_KEY or ANTHROPIC_API_KEY for the Layer 2 LLM path
+make features            # Layer 3 feature store (~1 min)
+make train               # Layer 4 models (~1 min)
+make nba                 # nightly plan for every open case (~5 min)
+make test                # ~570 tests; data-dependent tests skip when the data is absent
+make app                 # Streamlit app on http://localhost:8501 (choose a role in the sidebar)
+make api                 # FastAPI on http://localhost:8000 (docs at /docs)
+make benchmark QUESTIONS="maple_data/maple_collections_release/data/benchmark_questions.csv submission/benchmark_questions_extra.csv"
+make score-dev           # score the answers against the dev gold answers
 ```
 
-`make help` lists every target. Use another question file with `make benchmark QUESTIONS=<csv>`.
+`make help` lists every target. `make backtest fairness` regenerates the Layer 4 reports.
 
-**Where the data comes from.** `make bootstrap` fetches all of it. Nothing is copied by hand.
+| Data | Source |
+|---|---|
+| `maple_data/` (raw) | the organisers' HuggingFace dataset `nuxsh/maple-collections-hackathon` (`make data-raw`, 2.3 GB zip, voice pack excluded) |
+| `data/gold`, `data/identity`, `data/dq`, `data/quarantine` | prebuilt, GitHub release `data-v1` (`make data-pull`, ~1.1 GB in checksummed chunks) |
+| `data/silver` | built locally from raw (`make bronze silver`, ~10 min, deterministic) |
+| `data/features`, `data/models`, `data/decisions` | built locally (`make features`, `make train`, `make nba`) |
 
-| Data | Source | Size / time |
-|---|---|---|
-| Raw dataset `maple_data/` | the organisers' public HuggingFace dataset `nuxsh/maple-collections-hackathon`, downloaded by `make data-raw` (voice pack excluded) | 2.3 GB zip, about 1 min |
-| `data/gold`, `data/identity`, `data/dq`, `data/quarantine` | **prebuilt**, GitHub release `data-v1` of this repo, pulled by `make data-pull` (needs `gh auth login` and repo access) | about 1.1 GB in 48 MB checksummed chunks |
-| `data/silver` (31 tables) | **built locally** from raw by `make bronze silver`. It is not published because 3 GB was too slow to upload | about 10 min |
-| `data/cache/insight` (Layer 2) | built locally by `make insight-cache` | about 1 min |
+Without the release, `make rebuild` builds everything from raw (~25 min). "Today" is the snapshot date 2026-09-28
+everywhere, never the wall clock. Without an LLM key, Layer 2 answers with rules and certified metrics (17/21 on the
+dev set); with a key it adds the LLM router and NL to SQL (20/21). Layers 1, 3 and 4 use no LLM.
 
-- If the release is not reachable, `make bootstrap` falls back to `make rebuild`: everything from raw in about 25 min on an 8 GB laptop (bronze, profile, identity, dbt silver and gold, DQ report). Prefer the published identity and gold so everyone shares the same `golden_customer_id`s.
-- Memory: the dev machine has 8 GB, so DuckDB is capped at 3 GB or less and 4 threads or fewer. dbt must run from the repo root (`uv run dbt build --project-dir dbt --profiles-dir dbt`).
-- "Today" is the snapshot date **2026-09-28** everywhere, never the wall clock.
-- Without an LLM key, Layer 2 still answers using rules and certified templates (17/21 on the dev set). With a key (DeepInfra or Anthropic) it uses the LLM router, NL to SQL and answer summaries (20/21). Layers 1, 3 and 4 use no LLM at all.
-
-## Architecture overview
+## Architecture
 
 ![Collections360 architecture](docs/architecture.png)
 
-Four layers take data from the source systems to agent decisions, with governance around all of them. **AI** marks where AI/ML is used. **HUMAN** marks where a person reviews, approves or overrides. Solid arrows are data flow and dashed arrows are the feedback loop. The diagram is generated by [`docs/architecture_src/draw.py`](docs/architecture_src/draw.py); the vector version is [`docs/architecture.pdf`](docs/architecture.pdf).
+Four layers take the source systems to agent decisions, with governance around all of them. "AI" marks where AI/ML
+is used and "HUMAN" where a person reviews, approves or overrides. The diagram is drawn by
+[`docs/architecture_src/draw.py`](docs/architecture_src/draw.py).
 
-## What is built, layer by layer
+### Layer 1: data product factory (`ingest/`, `dbt/`, `identity/`, `dq/`)
 
-### Layer 1: Data Product Factory (Arya) — built
+- **Bronze and silver:** 31 tables, 68,162,322 raw rows landed as immutable Parquet with batch id, record hash and
+  extract time. Silver (dbt-duckdb) types, de-duplicates and maps schema drift, and keeps a `dq_flags` list on every
+  row. Bad rows are quarantined, not dropped (127,526 re-keyed duplicate contacts).
+- **Identity resolution** across the five systems: exact keys, then Splink probabilistic matching, then constrained
+  clusters, with uncertain pairs sent to a data steward. 3,198,426 source records resolve to 1,017,474 golden ids
+  (63,463 span all five systems). Auto-links (p ≥ 0.95) have 99.961% precision and 99.739% recall against ground
+  truth found in the data that matching never uses. 6,103 pairs wait for a steward, and steward decisions feed back
+  into matching. Every link has a confidence, a rule and a timestamp.
+- **Gold:** `c360_customer` (one row per golden id), `case_360` (367,229 cases) and `contact_events` (2,560,811
+  contacts). Consents take the most restrictive value across linked records and every field keeps its lineage. The
+  contract's quality rules Q1 to Q12 pass with 0 failing rows (`make contract-check`).
+- **Data quality:** a register of 101 checks (80 with findings), each with the records affected and how it was
+  handled, rendered to the DQ report from pipeline counts. Examples: 1,255,152 non-ISO snapshot dates parsed,
+  1,005,143 missing DPD values, 461,396 bucket/DPD mismatches recomputed, 156,837 CIFs re-padded, 9,918 shifted
+  bureau columns repaired. A drift monitor (PSI on counts, nulls and distributions) writes `docs/drift_report.md`.
 
-Raw to curated to golden C360 in code: `ingest/` (bronze), `dbt/` (silver and gold), `identity/`, `dq/`. Notes: `docs/handoff/layer1_*.md`.
+### Layer 2: insight and NLP (`insight/`, `eval/`)
 
-- **Bronze and silver.** 31 tables, 68,162,322 raw rows landed as immutable Parquet with `batch_id`, `record_hash` and `extract_ts`. Row counts match the release README for 31 of 31 tables. Silver (dbt-duckdb, external Parquet) types, de-duplicates and maps schema drift, and carries a `dq_flags` list on every row. Bad rows are quarantined, not dropped (127,526 re-keyed duplicate contacts). The dbt build passes with 0 errors.
-- **Identity resolution** across the five systems (CRM, cards, lending, core banking CIF, collections), precision-first: exact keys, then Splink 5 probabilistic matching, then constrained clusters with guards, and a data-steward queue for uncertain pairs.
-  - 3,198,426 source records resolve to **1,017,474 golden ids**; 63,463 of them span all five systems.
-  - Auto-link (p >= 0.95) **precision 99.961%, recall 99.739%**, measured against ground truth found inside the data (account snapshots and a shared national-id hash) that matching never uses.
-  - **Steward queue: 6,103 pairs** (given-name conflict 2,357, national-id conflict 1,405, DOB conflict 998, review band 742, unverified primary account 601). Steward decisions are applied back to matching as overrides.
-  - Every link carries a match confidence, a rule name and a timestamp.
-- **Gold data products** in `data/gold/`: `c360_customer` (1,017,474 rows, one per golden id), `case_360` (367,229 cases, all linked) and `contact_events` (2,560,811 de-duplicated contacts). Consents take the most restrictive value across linked records, contact restrictions are the union of every flag, and field-level lineage is kept. The contract **DC-COLL-360 rules Q1 to Q12 all pass with 0 failing rows** (`make contract-check`).
-- **Data quality.** A register of **101 checks** (80 with findings, 21 checked with no rows), each with the number of records affected and how it was handled, rendered to `docs/data_quality_report.md` straight from the pipeline counts. Examples: 1,255,152 snapshot dates in non-ISO formats (all parsed), 1,005,143 missing DPD values (8.0%), 461,396 bucket-versus-DPD mismatches (buckets recomputed), 156,837 deposit CIFs that lost leading zeros (re-padded), 127,526 duplicate contacts (quarantined), 9,918 shifted bureau columns (repaired).
-- **Drift monitor:** our own PSI on row counts, null rates and distributions; see `docs/drift_report.md`.
+- `insight.answer(question, role)` returns an answer card: the result, the SQL or cited sources, freshness and a
+  short summary.
+- A scope guard refuses with a reason: legal advice, protected grounds and their proxies (e.g. FSA breakdowns), bulk
+  PII, write actions, out of scope.
+- Editable intent chips, then a certified metric (14 of 15 metrics compile deterministically) or LLM NL to SQL,
+  then a sqlglot validator (one SELECT, approved views, no blocked columns), role views and small-group suppression.
+- Policy questions use BM25 retrieval over the current policy versions with section citations; case questions
+  summarise the latest call transcript with names and phones masked.
+- Dev set: 20/21 with the LLM, 17/21 without; all 12 dev gold SQL statements reproduce. All 50 questions (35
+  released, 15 extra) are answered in `submission/benchmark_answers.csv`, produced only by `eval/run_benchmark.py`.
 
-### Layer 2: Insight and NLP (Arya) — built
+### Layer 3: feature store (`features/`)
 
-`insight.answer(question, role)` never raises and returns an answer card. Notes: `docs/handoff/layer2_insight.md`.
+- One registry (`features/definitions.py`) computes the offline training set and the online store, so training and
+  serving share one definition. A parity test recomputes 200 open cases × 111 features offline and finds 0
+  mismatches with the online store.
+- 111 features in 7 families; 105 may be used in decisions and 6 hardship-derived ones are safeguard-only. Every
+  feature reads only data from before its as-of date and no protected or proxy column (CI checks
+  `features/feature_list.yaml`).
+- Text features from 760,594 agent notes and 25,000 call transcripts, in English and French: hardship with the exact
+  evidence quote, promise amount and date, dispute, complaint, cease request, sentiment. Extraction is rule-based. On
+  the organisers' 500 public labels, hardship precision and recall are 0.99 to 1.00 (in-sample: the rules were written
+  against those labels).
 
-- Scope guard (hard rules, then an LLM router, then a heuristic fallback) with refusal reasons: legal advice, protected grounds and their proxies (FSA and postal breakdowns), bulk PII, write actions, out of scope.
-- Editable intent chips, then **certified metrics** (14 of 15 metrics compile deterministically from the intent) or **LLM NL to SQL** (plan, SQL, retry on error), then a **sqlglot validator** (one SELECT, approved views only, no blocked columns, LIMIT), per-role views, small-group suppression (k = 5), and the answer card (number or table, SQL shown, sources, freshness, grounded summary, follow-ups).
-- BM25 policy RAG with gold-style citations (`POL-COLL-001 §5.2`), current document versions only, and a case look-up over call transcripts with names and phones masked.
-- **Dev score 20/21 with the LLM (7/8 on held-out questions), 17/21 with no LLM;** all 12 dev gold SQL statements reproduce exactly. The one miss has the right numbers but a different period label. Typical answer time is about 5 s (p95 about 10 s). All 35 released questions are answered in `submission/benchmark_answers.csv`.
-- Per-role rules from `governance/roles.yaml`: analysts get aggregates only, agents only their own queue, model risk may read protected attributes in aggregate for fairness analysis, and decision-style questions on protected grounds are refused for everyone.
+### Layer 4: models and decisioning (`decisioning/`, `models/`)
 
-### Governance, API, app and CI (Arya) — built
+- **Policy guardrail:** 24 versioned contact rules (`governance/policy_rules/contact_rules.yaml`), each citing its
+  policy section: stays, deceased, representatives, disputes, consents, local permitted hours, Sundays and holidays,
+  the 7-day call cap, voicemail, contact at work, French service. Every decision carries the full rule trace.
+- **Hardship safeguard:** financial hardship limits a case to supportive actions, checks programme eligibility,
+  routes to a specialist and needs approval. A property test over 2,695 counterfactual pairs finds 0 cases where
+  hardship raised pressure.
+- **Models:** a calibrated LightGBM P(cure within 30 days) trained on decision points through the life of each case,
+  and an action-response model (P(promise or payment) for each contact action) that ranks the allowed actions by
+  expected recovery net of channel cost. Each recommendation shows its policy reason, the value comparison and the
+  top TreeSHAP drivers in plain English. Details: `docs/model_card.md`.
+- **Human review:** agents accept, modify or reject with a reason. The nightly plan for all 96,000 open cases is
+  allocated under channel and agent-shift capacity, and automated messages are held until a team lead approves.
+  Supervisors approve settlements, legal referrals, stop-contact and specialist-level hardship programmes. Every
+  decision is logged and can be replayed field by field, and a kill-switch reverts to the incumbent engine.
+- **Backtest:** on today's 96,000 open cases, 70.0% of the incumbent's recommendations break a contact rule or the
+  hardship safeguard, against 0 for Collections360; mean pressure falls from 2.35 to 0.70 (2.44 to 0.45 on hardship
+  cases). Off-policy on 128,757 historical contacts of randomly assigned cases, the estimated response rate rises
+  from 11.9% to 13.0% and cost per contact falls from $1.48 to $0.56. No cure-rate lift is claimed: the randomised
+  strategy cells cure at the same rate, so that needs a live randomised trial. Details: `docs/backtest_report.md`.
+- **Fairness (offline, model risk only):** pressure gaps and disparate-impact ratios by protected group, against the
+  incumbent. Flags are reviewed by model risk; vulnerable customers get less pressure because the hardship safeguard
+  applies to them more often. Details: `docs/fairness_report.md`.
 
-- **1,419 columns tagged** in `governance/column_tags.yaml`: 18 protected, 47 proxies, **65 blocked from decisions**. Seven roles in `governance/roles.yaml` with masked per-role secure views. CI blocks the build if a protected attribute or proxy reaches a feature list or the gold C360.
-- FastAPI (`api/`: `/c360`, `/ask`, `/nba`, `/steward`, `/decisions`, `/replay`, governance endpoints), a six-page Streamlit app (`app/`: agent desktop, team lead, supervisor, data steward, analyst, audit), a decision log, and GitHub Actions CI.
+### Governance, API and app (`governance/`, `api/`, `app/`)
 
-### Layer 3: Feature Store — built
+1,419 columns tagged (18 protected, 47 proxies, 65 blocked from decisions); seven roles with masked, row-scoped
+secure views. FastAPI exposes the C360, Q&A, NBA, plan, approvals, decision log, replay and steward endpoints. The
+Streamlit app has a page per role: agent desktop, team lead, supervisor, data steward, analyst and audit. GitHub
+Actions runs the tests, with the governance and API tests blocking.
 
-One feature definition for training and serving (`features/definitions.py`), a point-in-time offline store and a SQLite online store. Notes: `docs/handoff/layer3_features.md`.
-
-- **111 features** in 7 families (delinquency, payments, cash flow, bureau, promises, contactability, text). 105 are usable in decisions and 6 hardship-derived ones are `safeguard_only`. Every feature reads only data from before its as-of date, and no protected or proxy column (CI checks `features/feature_list.yaml`).
-- **Training set:** 367,229 cases (one row per case at case open), label `cure_30d`, time split train 2025-01 to 2026-04, valid 2026-05 to 06, test 2026-07 to 08.
-- **Online store:** 96,000 open cases as of 2026-09-28, about 0.1 ms per lookup. **Parity test:** 200 open cases × 111 features recomputed offline match the online store with 0 mismatches.
-- **Text features** from 760,594 agent notes and 25,000 call transcripts: hardship with an exact evidence quote, promise amount and date, dispute, complaint, cease request, sentiment. They are rule-based (no LLM cost) and handle English and French. On the organisers' 500 public labels, hardship precision and recall are 0.99 to 1.00, against 0.73 to 0.93 precision and 0.40 to 0.93 recall for a keyword baseline. *These numbers are in-sample: the rules were written while looking at those labels.*
-- Text hardship flows into the gold C360 as safeguard evidence: 5,418 customers are flagged from notes and calls only, and a text cease request becomes a review flag, never an automatic block.
-
-### Layer 4: Models and Decisioning — built
-
-Next Best Action: what to do, which channel, when, and why. Notes: `docs/handoff/layer4_decisioning.md`, `docs/model_card.md`, `docs/backtest_report.md`, `docs/fairness_report.md`.
-
-- **Policy guardrail:** 24 versioned contact rules (`governance/policy_rules/contact_rules.yaml`, owner Compliance), each citing the current policy section. They cover stays and insolvency, deceased, representatives, disputes, consents, permitted local hours, Sundays and holidays, the 3-calls-in-7-days cap, voicemail, contact at work and French service. The do-not-call list and email marketing consent are explicitly *not* blockers. Each decision carries a full rule trace.
-- **Hardship safeguard:** 7 rules. Financial hardship limits a case to supportive actions, checks hardship-programme eligibility, routes to a specialist and requires approval. A property test over 2,695 counterfactual pairs found **0 cases where hardship raised pressure**.
-- **Models:** calibrated LightGBM P(cure within 30 days of the decision date) on 105 features plus case age, trained on decision points at case open and every ~30 days while the case is open (v2). On the production-style hold-out (every case open on 2026-08-28, cured within 30 days) it scores AUC 0.953, Brier 0.056, against 0.919 / 0.072 for the case-open-only v1. An action-response model ranks the allowed actions by expected recovery net of channel cost. Every decision gets three plain-English reasons from TreeSHAP. There is no LLM on the decision path.
-- **Human review:** agents accept, modify or reject with a reason. The nightly plan for all 96,000 open cases (`make nba`) is allocated under channel and agent capacity, and automated messages are held until a team lead approves. Supervisors approve settlements, legal referrals, stop-contact and hardship programmes that need a hardship specialist; a team lead confirms the supportive-only treatment and agent-level programmes (POL-COLL-004 §4.2, rule HS-APPROVAL-01). Every decision is logged and can be replayed (40/40 identical). A kill-switch reverts to the incumbent strategy.
-- **Backtest on today's book (96,000 open cases):**
-  - 70.0% of the incumbent's recommendations would break a contact rule or the hardship safeguard, against 0 for Collections360.
-  - Mean pressure falls from 2.35 to 0.70 (2.44 to 0.45 on hardship cases), and contact cost today from $136k to $78k.
-- **Off-policy on 128,757 historical contacts** (randomly assigned cases, after the training window; doubly robust):
-  - response rate per contact rises from 11.9% to 13.0%;
-  - cost per contact falls from $1.48 to $0.56;
-  - expected recovery net of cost rises by **$9.79 per contact**.
-  - The incumbent chose channels by rules, so this rests on the response and propensity models.
-- **No cure-rate lift can be claimed yet:** the randomised strategy cells cure at statistically similar rates. That is what a live randomised trial (design §Business value) would measure.
-- **Fairness (offline, model risk only):** pressure gaps and disparate-impact ratios by protected group, compared with the incumbent. Age band, marital status and vulnerability are flagged for review. Vulnerable customers get *less* high pressure, because the hardship safeguard applies more often (71% vs 48%). The marital-status gap ('undisclosed' 0.75% vs 'widowed' 1.43% high pressure, similar hardship shares) rests on small counts and is left for model risk to review.
-
-## Repo map
-
-| Path | What |
-|---|---|
-| `ingest/` | bronze loader, column profiler, silver reader (`views.py`) |
-| `dbt/` | silver and gold models and tests (dbt-duckdb) |
-| `identity/` | standardise, exact links, Splink 5, clustering, guards, steward queue and overrides, evaluation |
-| `dq/` | DQ issue register and report generator (and the drift monitor) |
-| `insight/` | Layer 2: scope guard, metric compiler, NL to SQL, validator, RAG, case look-up, answer card |
-| `eval/` | benchmark runner and scorer, unseen-question set |
-| `governance/` | column tags, roles, secure views, CI checks |
-| `contracts/` | gold data contract `c360_customer.yaml` and its validator |
-| `api/`, `app/` | FastAPI service and Streamlit app |
-| `features/` | Layer 3: feature registry, point-in-time spine, offline and online stores, text extraction |
-| `decisioning/`, `models/` | Layer 4: guardrail, hardship safeguard, scorer, explanations, nightly plan, review queues, replay; model training, backtest, fairness |
-| `scripts/` | data bundle tooling for the GitHub release |
-| `tests/` | unit, governance blocker and API tests |
-| `docs/` | architecture diagram, DQ report, handoff notes |
-| `submission/` | benchmark answers CSV |
-| `.github/workflows/ci.yml` | CI |
-
-## What changed from the design and why
+## What changed from the phase 1 design, and why
 
 | Change | Why |
 |---|---|
-| Vulnerability and accessibility removed from the decision path. The safeguard uses financial-hardship signals only. `hardship_reason` is also treated as a proxy. | The organisers list both as protected attributes, not to be used in decisions. |
-| Splink 5, not Splink 4 | `uv` resolved Splink 5.0.0 (the design said 4) and the code was built and evaluated on it. The precision-first design (exact rules, given-name guard, steward queue) is unchanged. |
-| dbt-duckdb writing external Parquet. **Dagster is not used:** a Makefile (`make rebuild`, `make bootstrap`) and GitHub Actions orchestrate instead. | Fewer moving parts on an 8 GB laptop. Dagster was on the planned cut list. |
-| Layer 2 retrieval is **BM25 only** (rank-bm25). There are no bge-m3 embeddings, no DuckDB `vss` and no pgvector. | The document set is small and keyword search with citations was enough, so it saves a model to download and run. |
-| Layer 2 uses **our own certified-metric compiler** (`insight/metrics.py`) instead of the dbt Semantic Layer. | Fewer moving parts. The compiled SQL is deterministic and unit-tested, and the production path is unchanged. |
-| The benchmark path uses **raw-parity views**, and the DQ-corrected figure goes in the answer card caveat. | The organisers' gold answers use raw semantics: they count duplicate contacts and skip one date format. Matching them scores; the caveat keeps the correct number visible. |
-| A drift monitor with **our own PSI** (`dq/drift.py`, report in `docs/drift_report.md`) instead of Evidently. Great Expectations and Presidio are not used either: dbt tests plus our DQ register, and rule-based masking in the secure views and case look-up. | Cheaper and enough for the demo. These were on the planned cut list. |
-| Processed data ships through the **GitHub release `data-v1`** (gold, identity, DQ) and silver is built locally. | The upload link from our network is slow and flaky, so the 3 GB silver layer is built locally instead. It is deterministic. |
-| Identity matching is evaluated on **ground truth found in the data** (account snapshots, shared national-id hash) instead of hand-labelled pairs. Steward decisions feed back as overrides. | The labels turned out to be in the release, which answered the open question in PLAN §11 and saved the hand-labelling. |
-| Layer 2 LLM: `openai/gpt-oss-120b-Turbo` via DeepInfra (OpenAI-compatible), not Claude Sonnet; Anthropic is still supported if `ANTHROPIC_API_KEY` is set | Cost and latency. We had a small DeepInfra budget (~$4). gpt-oss scored 6/6 on our latency probe at 0–7 s; DeepSeek-V4-Flash and Llama-3.3-70B took 12–60 s on the provider. A disk cache and a hard spend cap keep runs cheap; full dev run 20/21. |
-| The data-residency question is closed. | The data is synthetic and the organisers allow any API. |
-| Gold buckets are recomputed from DPD (31,659 repairs), and gold hardship takes the most protective of case, programme and recent-contact signals. | DPD missing and bucket mismatches are planted traps. The most protective hardship value can only lower pressure. |
-| Text extraction is **rule-based**, not an LLM batch, and is evaluated on the organisers' 500 public labels. Text features come from notes and call transcripts, not voice WAVs. | No LLM cost or latency, deterministic, and it reuses Layer 2's transcript extractor. Acoustic features could proxy protected attributes. |
-| **Our own feature registry** with a Parquet offline store and a SQLite online store, instead of Feast. LightGBM as designed. **Greedy allocation** under capacity instead of OR-Tools, and **our own fairness metrics** instead of Fairlearn. | Feast, OR-Tools and Fairlearn were heavy or version-fragile for the time available. The registry keeps Feast's concepts (entities, owner, sensitivity, `decision_allowed`), and the parity test proves train = serve. |
+| Vulnerability and accessibility are out of the decision path; the safeguard uses financial-hardship signals only, and `hardship_reason` is treated as a proxy | The organisers list both as protected attributes |
+| Splink 5 instead of Splink 4 | The version `uv` resolved; the precision-first design is unchanged |
+| A Makefile and GitHub Actions orchestrate instead of Dagster | Fewer moving parts on an 8 GB laptop; Dagster was on the planned cut list |
+| BM25 retrieval only, no embeddings or vector store | The document set is small and keyword search with citations was enough |
+| Our own certified-metric compiler instead of the dbt Semantic Layer | Deterministic, unit-tested SQL with fewer moving parts |
+| The benchmark path uses raw-parity views, with the DQ-corrected figure in the caveat | The organisers' gold answers use raw semantics (they count duplicate contacts) |
+| Our own PSI drift monitor instead of Evidently; dbt tests and our DQ register instead of Great Expectations; rule-based masking instead of Presidio | Cheaper and enough for the scope; all were on the cut list |
+| Gold, identity and DQ ship as a GitHub release and silver is built locally | The upload link was too slow for the 3 GB silver layer, which builds deterministically |
+| Identity is evaluated on ground truth found in the data instead of hand-labelled pairs | The release contains usable ground truth (account snapshots, a shared national-id hash) |
+| Layer 2 LLM is `openai/gpt-oss-120b-Turbo` on DeepInfra instead of Claude Sonnet (Anthropic remains supported) | Cost and latency on our budget; responses are cached and spend is capped |
+| Text extraction is rule-based instead of an LLM batch, from notes and transcripts, not voice | No cost, deterministic, evaluated on the public labels; acoustic features could proxy protected attributes |
+| Our own feature registry (Parquet offline, SQLite online) instead of Feast; greedy allocation instead of OR-Tools; our own fairness metrics instead of Fairlearn | Lighter for the time available; the registry keeps Feast's concepts and a parity test proves train = serve |
+| The NBA ranks actions with a contact-level response model, not a cure-uplift model | The randomised strategy cells show no cure difference, so cure outcomes cannot rank actions; contact outcomes can |
 
 ## AI tools used
 
-- **Claude Code (Anthropic)** was used as the coding assistant to plan and build Layers 1 and 2, the Layer 3 feature store, the Layer 4 guardrail and hardship safeguard, the governance, API and app glue, the data tooling and this documentation. It wrote and ran code, dbt models, tests and the diagram script under Arya's direction. Every change was reviewed by the team before commit, and each person committed their own work under their own GitHub account. Commits carry no AI attribution lines; the use is disclosed here instead.
-- **LLM at runtime (Layer 2):** `openai/gpt-oss-120b-Turbo` on DeepInfra (OpenAI-compatible API) for routing when the rules aren't confident, NL to SQL, document answers and call summaries. Responses are cached on disk and spend is capped (`LLM_BUDGET_USD`). The Anthropic API is supported as an alternative provider. Without any key the system falls back to rules and certified-metric templates (dev score 17/21 offline vs 20/21 with the LLM).
-- **No AI was used to hand-edit benchmark answers.** `submission/benchmark_answers.csv` is produced only by `eval/run_benchmark.py`.
-- **Layer 4 part 2 (Naman):** Claude Code (Anthropic) was the coding assistant in Naman's session. It built and ran
-  the cure and action-response models, the value scorer and SHAP reason templates, the set-based context loader,
-  the nightly plan with capacity allocation, the team-lead and supervisor queues, replay, the kill-switch, the
-  backtest and fairness reports, and their app pages and tests, all on the full data. A second pass used
-  multi-agent code review to look for defects before the freeze. There is **no LLM on the decision path**: the
-  models are LightGBM, the reasons are fixed templates over TreeSHAP values, and the guardrail and safeguard are
-  rules. Layer 3 text extraction is rule-based, with no LLM at runtime.
+- **Claude Code (Anthropic)** was the coding assistant throughout: it wrote and ran code, dbt models, tests, the
+  diagram script and documentation under the team's direction, and was used for code review. Every change was
+  reviewed before commit and each person committed under their own account; commits carry no AI attribution lines.
+- **LLM at runtime (Layer 2 only):** `openai/gpt-oss-120b-Turbo` on DeepInfra for routing when the rules are not
+  confident, NL to SQL, document answers and call summaries, with a disk cache and a spend cap. Without a key the
+  system uses rules and certified metrics.
+- **No LLM on the decision path:** the guardrail and safeguard are rules, the models are LightGBM, and the reasons are
+  fixed templates over TreeSHAP values. Text extraction is rule-based.
+- **No AI edited the benchmark answers:** `submission/benchmark_answers.csv` is produced only by
+  `eval/run_benchmark.py`.
 
 ## Who built what
 
 | Person | Built |
 |---|---|
-| **Arya Mirani** | Layer 1 (bronze, silver, identity resolution, gold, DQ report, drift monitor, data contract), Layer 2 (scope guard, NL to SQL, RAG, roles, benchmark runner), Layer 3 (feature store, text extraction), Layer 4 policy guardrail and hardship safeguard, governance, API, Streamlit shell, CI, data bundle, docs |
-| **Naman Aggarwal** | Layer 4 owner. Models and decisioning: cure and action-response models, value scorer and SHAP reasons, set-based context loader, nightly plan under capacity, team-lead and supervisor queues, replay, kill-switch, backtest, fairness report, the Team lead / Supervisor / Audit pages, code-review fixes, architecture diagram update. Rebuilt the whole pipeline from a fresh clone on a second machine (silver, features, gold, models) as a reproducibility check |
+| Arya Mirani | Layer 1 (bronze, silver, identity resolution, gold, DQ report, drift monitor, data contract), Layer 2 (scope guard, NL to SQL, RAG, roles, benchmark runner), Layer 3 (feature store, text extraction), the Layer 4 guardrail and hardship safeguard, governance, API, app shell, CI, data release tooling |
+| Naman Aggarwal | Layer 4 models and decisioning (cure and action-response models, value scorer and reasons, nightly plan under capacity, review queues, replay, kill-switch, backtest, fairness), the team lead, supervisor and audit pages, and a full rebuild from a fresh clone as a reproducibility check |
 
-The team started with three members. Shardul Joshi left on 4 Oct, and Layer 4 moved to Naman.
+Shardul Joshi was part of the team for the phase 1 design.
+
+## Repository layout
+
+| Path | What |
+|---|---|
+| `ingest/`, `dbt/`, `identity/`, `dq/` | Layer 1: bronze, silver and gold, identity resolution, DQ register and drift monitor |
+| `insight/`, `eval/` | Layer 2: Q&A pipeline; benchmark runner and scorer |
+| `features/` | Layer 3: feature registry, offline and online stores, text extraction |
+| `decisioning/`, `models/` | Layer 4: guardrail, safeguard, scorer, plan, review, replay; training, backtest, fairness |
+| `governance/`, `contracts/` | column tags, roles, secure views, policy rules; the C360 data contract and its validator |
+| `api/`, `app/` | FastAPI service and Streamlit app |
+| `scripts/` | data release packaging |
+| `tests/` | unit, data, governance and API tests |
+| `docs/` | architecture diagram, DQ, drift, model, backtest and fairness reports, pitch deck |
+| `submission/` | benchmark answers and the extra questions |

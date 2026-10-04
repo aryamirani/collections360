@@ -53,7 +53,7 @@ rebuild: ## Rebuild all derived data from raw, in dependency order (~25 min on a
 insight-cache: ## Layer 2: typed Parquet cache of the raw tables (data/cache/insight)
 	$(UV) python -m insight.catalog --build-cache
 
-# ---------------------------------------------------------------- Layer 1 (Arya)
+# ---------------------------------------------------------------- Layer 1
 build: rebuild ## Layer 1 end to end (alias of rebuild)
 
 bronze: ## Raw -> data/bronze (Parquet + batch_id, record_hash, extract_ts)
@@ -108,7 +108,7 @@ fairness: ## Layer 4: offline fairness check (model risk view, aggregates only) 
 
 decisions: train nba backtest fairness ## Layer 4 end to end (after `make features`): models, plan, backtest, fairness
 
-# ---------------------------------------------------------------- Layer 2 (Arya)
+# ---------------------------------------------------------------- Layer 2
 benchmark: ## Answer every benchmark question -> submission/benchmark_answers.csv (QUESTIONS="a.csv b.csv" for several)
 	$(UV) python eval/run_benchmark.py --questions $(QUESTIONS) --out $(ANSWERS)
 

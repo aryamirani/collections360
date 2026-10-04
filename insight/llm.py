@@ -1,7 +1,7 @@
 """LLM access for Layer 2: structured outputs, caching, logging, two providers.
 
 Provider (insight.config.llm_provider): ANTHROPIC_API_KEY -> Anthropic; else DEEPINFRA_API_KEY -> DeepInfra's
-OpenAI-compatible endpoint (default model deepseek-ai/DeepSeek-V4-Flash, INSIGHT_LLM_MODEL overrides); else none
+OpenAI-compatible endpoint (default model openai/gpt-oss-120b-Turbo, INSIGHT_LLM_MODEL overrides); else none
 (the pipeline answers offline with rules and templates).
 
 DeepInfra path (`_deepinfra_call`), two mandatory cost controls:
