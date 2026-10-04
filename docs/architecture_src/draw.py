@@ -254,7 +254,7 @@ node("gld", xs[3], r1y, widths[3], r1h, "Gold: Collections 360",
      "golden_customer_id, field lineage,\nfreshness, crosswalk to source keys;\nc360 1.02M, case_360 367k rows",
      "dbt-duckdb", theme="L1")
 node("prd", xs[4], r1y, widths[4], r1h, "Data products + contract",
-     "c360_customer, case_360, contact_events\n(2.56M); DC-COLL-360 contract;\nrules Q1 to Q10 all pass",
+     "c360_customer, case_360, contact_events\n(2.56M); DC-COLL-360 contract;\nrules Q1 to Q12 all pass",
      "text_insights joins in from Layer 3", theme="L1")
 for a, b in [("ing", "sil"), ("sil", "idr"), ("idr", "gld"), ("gld", "prd")]:
     arrow(right(a), left(b))
@@ -262,7 +262,7 @@ r2y, r2h = r1y + r1h + 4.2, 14.2
 w2 = (ix1 - ix0 - 4 * 4.0) / 5
 x2 = [ix0 + i * (w2 + 4.0) for i in range(5)]
 node("dq", x2[0], r2y, w2, r2h, "Data quality + contracts",
-     "58-check issue register with record counts;\ndbt tests, quarantine; report generated\nfrom the pipeline", theme="L1")
+     "101-check issue register with record counts;\ndbt tests, quarantine; report generated\nfrom the pipeline", theme="L1")
 node("drift", x2[1], r2y, w2, r2h, "Drift + anomaly monitor",
      "own PSI on row counts, null rates\nand distributions;\nsee docs/drift_report.md", theme="L1")
 node("stew", x2[2], r2y, w2, r2h, "Data-steward review",
@@ -353,7 +353,7 @@ layer_frame("L3", L3_X0, L2_Y, L3_X1 - L3_X0, L2_H, "LAYER 3  FEATURE STORE", su
 b0, b1 = L3_X0 + 3, L3_X1 - 3
 wC = (b1 - b0 - 4.0) / 2
 node("sf", b0, rAy, wC, rAh, "Structured features",
-     "92 features: delinquency, payments,\npromises, cash flow, bureau, contact\nhistory; strictly before as-of",
+     "111 features: delinquency, payments,\npromises, cash flow, bureau, contact\nhistory; strictly before as-of",
      None, theme="L3")
 node("tf", b0 + wC + 4, rAy, wC, rAh, "Text features",
      "hardship level + evidence quote,\nstated reason, promise, dispute,\ncomplaint, cease, sentiment",
