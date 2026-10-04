@@ -7,7 +7,8 @@ When it is on, `recommend()` ranks the incumbent action (`collections_cases.nba_
 guardrail, the hardship safeguard and the monotone cap still apply, so a blocked or non-supportive incumbent
 action is never served; the response says `model_version='killswitch:incumbent'` and `confidence_flag='low'`.
 State lives in `data/decisions/killswitch.json`; every change is appended to `killswitch_log.jsonl` (who, when,
-why). The environment variable `C360_KILLSWITCH=1` forces it on (incident runbooks, tests).
+why). The environment variable `C360_KILLSWITCH=1` forces it on and `=0` forces it off (incident runbooks, tests,
+and replay, which re-runs a logged decision in the mode it was made in).
 """
 
 from __future__ import annotations
@@ -25,8 +26,9 @@ def _dir() -> Path:
 
 
 def state() -> dict:
-    if os.environ.get("C360_KILLSWITCH") == "1":
-        return {"enabled": True, "set_by": "env:C360_KILLSWITCH", "reason": "forced by environment"}
+    env = os.environ.get("C360_KILLSWITCH")
+    if env in ("1", "0"):  # explicit override: incident runbooks, tests, and replay of a logged decision
+        return {"enabled": env == "1", "set_by": "env:C360_KILLSWITCH", "reason": "forced by environment"}
     p = _dir() / "killswitch.json"
     if not p.exists():
         return {"enabled": False}
