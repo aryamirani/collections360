@@ -202,6 +202,14 @@ Brief: `PLAN.md` §6 "Layer 4". Interface contract: `docs/handoff/glue.md` §6. 
 
 ## 9. Log (newest first)
 
+- **4 Oct ~15:40 (Arya's session): final state before the 19:00 run.**
+  - DQ repairs flow into gold, features and models: 101 DQ checks, contract Q1–Q12, 111 features, retrained models (test AUC 0.896).
+  - Backtest: 70.0% of incumbent recommendations break a rule; +$9.79 net per contact off-policy. Fairness: age band, marital status and vulnerability flagged for review.
+  - `pytest` 581 passed; CI green; benchmark byte-identical (dev 20/21); LLM spend $0.35.
+  - Demo cases verified: CS-2026-629664 wait (team lead), CS-2026-385188 hardship-specialist call 17:00–19:00 (team lead), CS-2026-153817 stop contact (supervisor).
+  - Data release `data-v1` republished with the new gold.
+  - README, deck and this doc carry the new figures.
+  - **Left:** the video (record now), deck PDF export, the 19:00 extra benchmark run (§7), the form by 20:45.
 - **4 Oct (Naman's session): team change and full verification.** Shardul has left the team, so the docs now show Naman and Arya, with Layer 4 owned by Naman (README AI tools and "Who built what" are complete). The whole pipeline was re-verified from a fresh clone on a second machine:
   - **Tests:** `make test` 566 passed, 1 skipped. CI is green; it runs 375 tests without data, plus the governance and API blockers.
   - **Contract:** `make contract-check` Q1-Q8 and Q10 pass, 0 rows (Q9 is a dbt test).
