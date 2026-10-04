@@ -20,8 +20,10 @@ gh repo clone aryamirani/collections360 && cd collections360
 gh auth login            # once, if you are not already signed in: needed to pull the prebuilt data release
 make bootstrap           # env + raw data + prebuilt gold/identity/dq + local silver + Layer 2 cache
 cp .env.example .env     # optional: DEEPINFRA_API_KEY or ANTHROPIC_API_KEY for Layer 2's LLM path
+make features            # Layer 3 feature store: training set, online store, text insights (~1 min)
 make train               # Layer 4 models (~40 s; model files are not committed)
-make nba                 # Layer 4 nightly plan for every open case (~3 min)
+make nba                 # Layer 4 nightly plan for every open case (~3-5 min)
+make backtest fairness   # optional: regenerate docs/backtest_report.md and docs/fairness_report.md
 make test                # ~560 tests; data-dependent ones skip when the data is absent
 make app                 # Streamlit on http://localhost:8501 (pick a role in the sidebar)
 make api                 # FastAPI on http://localhost:8000 (interactive docs at /docs)
