@@ -192,6 +192,7 @@ Brief: `PLAN.md` §6 "Layer 4". Interface contract: `docs/handoff/glue.md` §6. 
 
 ## 9. Log (newest first)
 
+- **4 Oct ~06:20.** DQ register gained 22 entries (DQ-059–080) for format issues the identity standardiser already fixes: phones not in E.164, postal formats, name order, masked card phones, all-caps names. All counts are computed from bronze. Gold re-cases all-caps display names (23,117). Gold was rebuilt; contract checks pass; 560 tests pass. Gold changed again, so the data release must be republished at the end.
 - **4 Oct ~03:50.** Layer 4 part 1 done (542 tests pass). The guardrail normalises legacy `province_code` values in gold ('PQ', 'Quebec', 'Ont.'), which would otherwise skip Québec rules. Part 2 started.
 - **4 Oct ~03:30.** Layer 3 text hardship is joined into gold (N8): +5,410 customers flagged from notes/calls with evidence quotes; `cease_requested_text` is a review-only flag. Contract Q1–Q10 pass. **The gold data release still needs republishing (`make data-push`) after Layer 4's final changes.**
 - **4 Oct ~03:40.** Layer 3 done.
