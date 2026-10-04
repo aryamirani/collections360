@@ -223,7 +223,7 @@ def _qualify(expr_sql: str, spec: MetricSpec, used: set[str]) -> str:
 def _dim_expr(dim: str, spec: MetricSpec, used: set[str]) -> tuple[str, str]:
     d = dim.strip()
     alias = None
-    m = re.match(r"(.+?)\s+AS\s+([A-Za-z_][A-Za-z0-9_]*)$", d, re.I)
+    m = re.match(r"(.+?)\s+AS\s+([A-Za-z_][A-Za-z0-9_]*)$", d, re.IGNORECASE)
     if m:
         d, alias = m.group(1).strip(), m.group(2)
     key = d.lower().replace(" ", "_")

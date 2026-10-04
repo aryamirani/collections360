@@ -7,7 +7,7 @@
 See docs/handoff/layer2_insight.md.
 """
 
-from insight.models import AnswerCard, Intent  # noqa: F401
+from insight.models import AnswerCard, Intent
 
 
 def answer(question: str, role: str = "analyst", use_llm: bool = True, agent_id: str | None = None,
@@ -28,4 +28,4 @@ def recompile(card: AnswerCard) -> AnswerCard:
     return recompile_card(card)
 
 
-__all__ = ["answer", "recompile", "AnswerCard", "Intent"]
+__all__ = ["AnswerCard", "Intent", "answer", "recompile"]

@@ -257,14 +257,12 @@ def validate_sql(sql: str, allowed_tables: set[str] | list[str], limit: int | No
                           violations)
 
     out = text
-    if isinstance(root, exp.Select) and root.args.get("limit") is None:
-        out = f"{text}\nLIMIT {limit}"
-    elif not isinstance(root, exp.Select) and root.args.get("limit") is None:
+    if isinstance(root, exp.Select) and root.args.get("limit") is None or not isinstance(root, exp.Select) and root.args.get("limit") is None:
         out = f"{text}\nLIMIT {limit}"
     return Validation(True, out, [], sorted(set(tables)), sorted(set(cols)), is_agg)
 
 
-_SQL_FENCE = re.compile(r"```(?:sql)?\s*(.*?)```", re.S | re.I)
+_SQL_FENCE = re.compile(r"```(?:sql)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)
 
 
 def extract_sql(text: str) -> str:

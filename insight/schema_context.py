@@ -48,7 +48,7 @@ GRAIN = {
 }
 
 _SKIP_HINT = re.compile(r"(_id|_ref|_ts|_hash|_date|_text|_raw|_path|_name|_number|^batch_id|record_hash|file_name|"
-                        r"_utc|description|_json|_list|ids|path|text)$", re.I)
+                        r"_utc|description|_json|_list|ids|path|text)$", re.IGNORECASE)
 _SERIES = re.compile(r"^(.+?)_m(\d{2})$")
 HINT_FILE = config.CACHE / "value_hints.json"
 MAX_DISTINCT = 30

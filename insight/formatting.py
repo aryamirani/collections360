@@ -18,7 +18,7 @@ from typing import Any
 # result columns that hold a group size (not a metric)
 COUNT_COL = re.compile(r"^(n|count|cnt|num_\w+|\w*_count|cases|open_cases|promises|accounts|attempts|calls|contacts|"
                        r"customers|rpcs|payments|disputes|complaints|offers|agents|records|rows|assignments|"
-                       r"outbound_calls)$", re.I)
+                       r"outbound_calls)$", re.IGNORECASE)
 
 
 def fmt_value(v: Any) -> str:

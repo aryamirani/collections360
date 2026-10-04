@@ -22,9 +22,7 @@ from rank_bm25 import BM25Okapi
 from insight import config
 from insight.catalog import get_catalog
 
-STOP = set("""a an the of to in on at by for and or is are be was were it its this that with as from not no yes any all can
-may must should will do does did we our us you your they their them i me my what which who whom how when where why
-there here than then so if about into over under also only per each""".split())
+STOP = set(["a", "an", "the", "of", "to", "in", "on", "at", "by", "for", "and", "or", "is", "are", "be", "was", "were", "it", "its", "this", "that", "with", "as", "from", "not", "no", "yes", "any", "all", "can", "may", "must", "should", "will", "do", "does", "did", "we", "our", "us", "you", "your", "they", "their", "them", "i", "me", "my", "what", "which", "who", "whom", "how", "when", "where", "why", "there", "here", "than", "then", "so", "if", "about", "into", "over", "under", "also", "only", "per", "each"])
 
 AUTHORITY = {"policy": 0, "procedure": 1, "hardship_programme_terms": 2, "regulatory_summary": 3, "call_script": 4,
              "data_contract": 5, "incident_report": 6, "release_note": 6, "faq": 8, "qa_checklist": 2,
@@ -69,22 +67,22 @@ class Chunk:
 
 
 def _base_id(doc_id: str) -> str:
-    return re.sub(r"-(V\d+(\.\d+)*|FR|EN)$", "", doc_id, flags=re.I)
+    return re.sub(r"-(V\d+(\.\d+)*|FR|EN)$", "", doc_id, flags=re.IGNORECASE)
 
 
 def _split_sections(md: str) -> list[tuple[str | None, str, str]]:
     """[(section_id, heading, body)] from a markdown doc. FAQ questions become Q1..Qn."""
-    md = re.sub(r"^>.*$", "", md, flags=re.M)  # synthetic-document banner
+    md = re.sub(r"^>.*$", "", md, flags=re.MULTILINE)  # synthetic-document banner
     out: list[tuple[str | None, str, str]] = []
-    if re.search(r"^## ", md, re.M):
-        parts = re.split(r"^## ", md, flags=re.M)
+    if re.search(r"^## ", md, re.MULTILINE):
+        parts = re.split(r"^## ", md, flags=re.MULTILINE)
         for p in parts[1:]:
             head, _, body = p.partition("\n")
             m = re.match(r"(§[\d.]+)\s*(.*)", head.strip())
             sid = m.group(1) if m else None
             out.append((sid, head.strip(), body.strip()))
         return out
-    qs = re.split(r"^\*\*(Q\d+)\.\s*", md, flags=re.M)
+    qs = re.split(r"^\*\*(Q\d+)\.\s*", md, flags=re.MULTILINE)
     if len(qs) > 1:
         for i in range(1, len(qs), 2):
             q_id = qs[i]
@@ -92,7 +90,7 @@ def _split_sections(md: str) -> list[tuple[str | None, str, str]]:
             head, _, rest = body.partition("**")
             out.append((q_id, head.strip(), (head + " " + rest).strip()))
         return out
-    body = re.sub(r"^#.*$", "", md, flags=re.M).strip()
+    body = re.sub(r"^#.*$", "", md, flags=re.MULTILINE).strip()
     out.append((None, "", body))
     return out
 

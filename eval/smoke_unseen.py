@@ -16,7 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault("INSIGHT_SOURCE", "raw")
 
-from insight import answer, config  # noqa: E402
+from insight import answer, config
 
 
 def main() -> None:

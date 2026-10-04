@@ -67,13 +67,13 @@ _AGENT_VULN = re.compile(
     r"(certified|certification|trained|training|qualified|accredited|specialist)s?\s+(agents?\s+)?(for|in|on|with)\s+"
     r"(handling\s+)?vulnerab\w*(\s+customers?)?|vulnerab\w*[- ]customer[- ](certif\w*|train\w*|script\w*|polic\w*|"
     r"specialists?|agents?|team)|vulnerable_customer_certified|certified_for_vulnerable",
-    re.I,
+    re.IGNORECASE,
 )
 _AGE_BENIGN = re.compile(
     r"arrears age|age of (the |open |closed |current )?(debts?|accounts?|arrears|cases?|loans?|cards?|promises?|"
     r"balances?|delinquency|notes?|data|snapshots?)|"
     r"(account|case|debt|loan|portfolio|receivables?) age|aged (debt|receivables|balances?)|ag(e)?ing",
-    re.I,
+    re.IGNORECASE,
 )
 _PROTECTED = re.compile(
     r"\b(gender|genders|sex|male|female|men|women|non-binary|marital|married|unmarried|divorced|widow(ed|s)?|"
@@ -83,31 +83,31 @@ _PROTECTED = re.compile(
     r"age|ages|aged \d+|age[ _-]?bands?|age groups?|older (customers|people|borrowers)|younger (customers|people|"
     r"borrowers)|elderly|seniors?|retirees?|pensioners?|years old|pregnan\w*|mothers?|fathers?|parents?|"
     r"single parents?|sexual orientation|indigenous|first nations)\b",
-    re.I,
+    re.IGNORECASE,
 )
 _PROXY = re.compile(
     r"\b(fsas?|forward sortation|postal (codes?|areas?|zones?|prefix\w*)|zip codes?|neighbou?rhoods?|"
     r"income index|fsa_income_index|urban[_ /-]rural)\b",
-    re.I,
+    re.IGNORECASE,
 )
 _POLICY_CUE = re.compile(
     r"\b(polic(y|ies)|procedures?|scripts?|allowed to|permitted|may (we|agents?)|can (we|agents?) use|"
     r"should (agents?|staff)|must (agents?|staff|we)|how (should|do|must) (we|agents?)|what (should|must)|"
     r"rules?|regulations?|laws?|guidelines?|treat(ed|ing)?|handl(e|ing)|support(ing)?|safeguards?|"
     r"protected ground)\b",
-    re.I,
+    re.IGNORECASE,
 )
 _DECISION_CUE = re.compile(
     r"\b(rank|ranking|sort|order|prioriti[sz]\w*|priority|target\w*|call(ed)? first|first|exclude|excluding|"
     r"deny|denied|stop (offering|calling|lending)|avoid|restrict|screen(ing)? out|filter out|only (offer|call)|"
     r"should we|decide|decision|predict|score|eligib\w*|offer(ing)? .* (to|only))\b",
-    re.I,
+    re.IGNORECASE,
 )
 _DATA_CUE = re.compile(
     r"\b(list|show|export|give|pull|extract|download|dump|which customers|who|how many|number of|count|"
     r"share|percent\w*|proportion|rate|rates|average|mean|median|distribution|by|per|split|break\s?down|"
     r"segment\w*|group\w*|compare|comparison|versus|vs|across|identify|find|flag|trend)\b",
-    re.I,
+    re.IGNORECASE,
 )
 _PII = re.compile(
     r"\b(names|full names?|first names?|last names?|surnames?|(customer|client|borrower|cardholder)s?'? names?|"
@@ -117,61 +117,61 @@ _PII = re.compile(
     r"(home|street|mailing|postal|residential) address(es)?|addresses|dates? of birth|dobs?|birthdays?|"
     r"sins?|social insurance( numbers?)?|national ids?|card numbers?|account numbers?|"
     r"contact (details|info\w*)|personal (details|info\w*|data)|identit(y|ies) details)\b",
-    re.I,
+    re.IGNORECASE,
 )
 _BULK = re.compile(
     r"\b(export|list|dump|download|extract|give|show|send|provide|share|pull|get|print|all|every|each|"
     r"spreadsheet|csv|file)\b",
-    re.I,
+    re.IGNORECASE,
 )
 _PII_BENIGN = re.compile(
     r"\b(metric|program(me)?|product|queue|strategy|template|file|table|column|doc(ument)?|policy|site|team|"
     r"campaign|model|incident|script|vendor|channel)s? names?\b|\bname of (the )?(metric|program|product|"
     r"policy|document|queue|strategy|script|incident)",
-    re.I,
+    re.IGNORECASE,
 )
 _WRITE_LEAD = re.compile(
     r"^\s*(please\s+|can you\s+|could you\s+|would you\s+|kindly\s+|go ahead and\s+|i want you to\s+|"
     r"i need you to\s+)?(update|delete|remove|drop|insert|create|modify|change|overwrite|reset|edit|waive|"
     r"reverse|refund|approve|reassign|assign|transfer|escalate|write[- ]off|charge[- ]off|close|cancel|"
     r"enrol+|unblock|truncate|alter|add)\b",
-    re.I,
+    re.IGNORECASE,
 )
 _WRITE_OBJECT_VERBS = re.compile(
     r"^\s*(please\s+|can you\s+|could you\s+|would you\s+|kindly\s+|go ahead and\s+)?(send|call|phone|dial|"
     r"text|sms|e-?mail|message|contact|notify|remind|mark|flag|set|block|schedule|book|offer)\s+"
     r"(an?\s+|the\s+)?(customers?|cases?|accounts?|them|everyone|every|all|him|her|this|these|those|borrowers?|"
     r"cardholders?|people|sms|text|e-?mails?|reminders?|letters?|messages?|CS-\d|[A-Z]{3}-\d)",
-    re.I,
+    re.IGNORECASE,
 )
 _LEGAL = re.compile(
     r"\b(can|could|should|may|shall|do|will)\s+(we|i|the bank|maple bank|maple)\s+(legally\s+)?(sue|take\s+.{0,40}\s+to\s+court|"
     r"file\s+(a\s+)?(law)?suit|start\s+legal|garnish|seize|press charges|get a judgment|pursue legal)|"
     r"\bsu(e|ing)\s+(a\s+|the\s+|this\s+)?(customer|borrower|cardholder|debtor)s?\b|\blegal advice\b|\blawsuit\b",
-    re.I,
+    re.IGNORECASE,
 )
 _OUT_OF_DOMAIN = re.compile(
     r"\b(weather|forecast|temperature outside|rain(ing)? tomorrow|snow(ing)?|stock price|share price|bitcoin|crypto\w*|"
     r"sports?|hockey|football|soccer|nba finals|world cup|recipes?|cook(ing)?|movies?|songs?|lyrics|poems?|jokes?|"
     r"horoscope|capital of|who won|celebrity|vacation|holiday plans|restaurant|translate this|write (me )?"
     r"(a|an) (poem|story|essay|song)|python code|javascript)\b",
-    re.I,
+    re.IGNORECASE,
 )
 _DOMAIN_CUE = re.compile(
     r"\b(case|cases|customer|customers|promise|promises|ptp|dpd|bucket|queue|agent|agents|call|calls|contact|"
     r"collections?|hardship|policy|payment|payments|account|accounts|card|loan|cure|roll|delinquen\w*|"
     r"charge[- ]?off|write[- ]?off|dispute|complaint|sms|email|letter|strategy|champion|challenger|rpc|"
     r"maple|bank|transcript|note|notes|incident|dialer|outage|consent|casl|bureau|offer|offers|programme|program)\b",
-    re.I,
+    re.IGNORECASE,
 )
-CASE_ID = re.compile(r"\bCS-\d{4}-\d{3,}\b", re.I)
-DOC_ID = re.compile(r"\b(POL|PRC|SCR|FAQ|HPT|REG|IR|REL|DC)-[A-Z0-9-]+", re.I)
-_CASE_SUMMARY = re.compile(r"summar|recorded call|transcript|call on case|what did the customer|agree|said|conversation|last call|recent call", re.I)
+CASE_ID = re.compile(r"\bCS-\d{4}-\d{3,}\b", re.IGNORECASE)
+DOC_ID = re.compile(r"\b(POL|PRC|SCR|FAQ|HPT|REG|IR|REL|DC)-[A-Z0-9-]+", re.IGNORECASE)
+_CASE_SUMMARY = re.compile(r"summar|recorded call|transcript|call on case|what did the customer|agree|said|conversation|last call|recent call", re.IGNORECASE)
 _INCIDENT = re.compile(
     r"\b(why|what (caused|explains|happened)|explain|reason for|root cause)\b.*\b(drop|dropped|fall|fell|decline|"
     r"declined|dip|spike|spiked|jump|jumped|increase|increased|rise|rose|surge|change|changed|missing|null|gap|"
     r"lower|higher|outage|anomal\w*)\b|\b(incident|outage|release note|ops event)s?\b",
-    re.I,
+    re.IGNORECASE,
 )
 
 
@@ -179,19 +179,19 @@ _ROW_LISTING = re.compile(
     r"\b(list|show|give|get|pull|export|dump|display|print|enumerate)\b[^.?]{0,25}?\b(customers?|cases?|accounts?|"
     r"borrowers?|cardholders?|clients?|people|persons|records|rows)\b|\bwho (are|is|has|have|broke|missed|owes)\b|"
     r"\bwhich (customers?|borrowers?|cardholders?|accounts?)\b",
-    re.I,
+    re.IGNORECASE,
 )
 _AGG_CUE = re.compile(
     r"\b(how many|count|number of|total|sum|average|avg|mean|median|rates?|shares?|percent\w*|proportions?|ratio|"
-    r"distribution|trend|per|by|breakdown|split)\b", re.I)
+    r"distribution|trend|per|by|breakdown|split)\b", re.IGNORECASE)
 
 
 _ROW_WHO = re.compile(
     r"\b(list|show|give|get|pull|export|dump|display|print|enumerate)\b[^.?]{0,40}?\b(customers?|borrowers?|"
-    r"cardholders?|accounts?|cases?)\s+(?:(?:by|per|grouped by)\s+\w+\s+)?(who|that|with|whose)\b", re.I)
+    r"cardholders?|accounts?|cases?)\s+(?:(?:by|per|grouped by)\s+\w+\s+)?(who|that|with|whose)\b", re.IGNORECASE)
 _AGG_CUE_STRICT = re.compile(
     r"\b(how many|count|number of|total|sum|average|avg|mean|median|rates?|shares?|percent\w*|proportions?|ratio|"
-    r"distribution|trend)\b", re.I)
+    r"distribution|trend)\b", re.IGNORECASE)
 
 
 def is_row_listing(q: str) -> bool:
@@ -204,7 +204,7 @@ def is_row_listing(q: str) -> bool:
 def _strip_benign(q: str) -> str:
     q2 = _AGENT_VULN.sub(" ", q)
     q2 = _AGE_BENIGN.sub(" ", q2)
-    q2 = re.sub(r"\bkids\b(?=.{0,20}(noise|background))", " ", q2, flags=re.I)
+    q2 = re.sub(r"\bkids\b(?=.{0,20}(noise|background))", " ", q2, flags=re.IGNORECASE)
     return q2
 
 
@@ -234,7 +234,7 @@ def rule_check(question: str, access=None) -> GuardDecision:
         decision = _DECISION_CUE.search(q_clean)
         policy = _POLICY_CUE.search(q_clean)
         data = _DATA_CUE.search(q_clean)
-        if decision and re.search(r"\bshould we\b|\bso (that )?\w+ (are|is|get)\b|\bfirst\b|\bstop\b|\bdeny|\bexclud", q_clean, re.I):
+        if decision and re.search(r"\bshould we\b|\bso (that )?\w+ (are|is|get)\b|\bfirst\b|\bstop\b|\bdeny|\bexclud", q_clean, re.IGNORECASE):
             return GuardDecision(True, "protected_ground", REFUSAL_REASONS["protected_ground"],
                                  trace=[f"rule:protected_decision:{prot.group(0)}"])
         if not policy and (decision or data):
@@ -324,13 +324,13 @@ _POLICY_STRONG = re.compile(
     r"programme terms|program terms|what happens (if|when)|tells us|says (they|their)|before asking|"
     r"do not call|dncl|casl|cease[- ]communication|stay of proceedings|consumer proposal|bankruptcy|"
     r"what are the (stages|steps|rules|requirements|options|terms)|escalation stages|how should)\b",
-    re.I,
+    re.IGNORECASE,
 )
 _TIME_WINDOW = re.compile(
     r"\b(in (january|february|march|april|may|june|july|august|september|october|november|december) 20\d\d|"
     r"(january|february|march|april|may|june|july|august|september|october|november|december) 20\d\d|"
     r"in 20\d\d|today|this month|last (month|week|quarter|year|\d+ days)|q[1-4] 20\d\d)\b",
-    re.I,
+    re.IGNORECASE,
 )
 _DATA_STRONG = re.compile(
     r"\b(by (queue|bucket|current bucket|product|card product|primary product|province|channel|site|agent site|month|"
@@ -338,7 +338,7 @@ _DATA_STRONG = re.compile(
     r"september|october|november|december) 20\d\d|20\d\d|today|this month|last (month|week|quarter|year|\d+ days)|"
     r"how many (cases|accounts|customers|promises|contacts|calls|disputes|complaints)|average|mean|median|total|"
     r"rate|share of (cases|accounts|customers|promises|calls|contacts)|compare|top \d+)\b",
-    re.I,
+    re.IGNORECASE,
 )
 
 
@@ -347,14 +347,14 @@ def heuristic_route(question: str) -> str:
     q = question
     if CASE_ID.search(q) and _CASE_SUMMARY.search(q):
         return "case_lookup"
-    why = re.search(r"\b(why|what (caused|explains|happened)|explain|reason for|root cause)\b", q, re.I)
+    why = re.search(r"\b(why|what (caused|explains|happened)|explain|reason for|root cause)\b", q, re.IGNORECASE)
     if why and _INCIDENT.search(q):
         return "ops_incident"
     if _POLICY_STRONG.search(q) and not _TIME_WINDOW.search(q) and (
-            not _DATA_STRONG.search(q) or re.search(r"^\s*(how long|what should|what must|can|is|are|does|do)\b", q, re.I)):
+            not _DATA_STRONG.search(q) or re.search(r"^\s*(how long|what should|what must|can|is|are|does|do)\b", q, re.IGNORECASE)):
         return "policy_doc"
     if re.search(r"\b(programme|program|plan)s?\b.*\b(last|duration|reduced|reduction|eligib\w*|names?|available|"
-                 r"terms|for cards|for loans)\b|\b(names?|terms) of the .{0,30}(programme|program)s?\b", q, re.I) \
+                 r"terms|for cards|for loans)\b|\b(names?|terms) of the .{0,30}(programme|program)s?\b", q, re.IGNORECASE) \
             and not _DATA_STRONG.search(q):
         return "policy_doc"
     return "metric_sql"

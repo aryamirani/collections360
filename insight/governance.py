@@ -98,9 +98,7 @@ def _yaml_tags() -> dict[str, set[str]]:
             tag = e.get("tag")
             if tag == "Direct PII":
                 out["pii"].add(str(col))
-            elif tag == "Protected attribute":
-                out["protected"].add(str(col))
-            elif e.get("proxy") and e.get("ground") in QA_BLOCKED_PROXY_GROUNDS:
+            elif tag == "Protected attribute" or e.get("proxy") and e.get("ground") in QA_BLOCKED_PROXY_GROUNDS:
                 out["protected"].add(str(col))
     return out
 

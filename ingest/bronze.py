@@ -26,7 +26,19 @@ from datetime import datetime
 import duckdb
 import pandas as pd
 
-from ingest.common import BRONZE, GOLD, QUARANTINE, RAW, SILVER, TMP, connect, load_schema, qident, raw_source, sql_str
+from ingest.common import (
+    BRONZE,
+    GOLD,
+    QUARANTINE,
+    RAW,
+    SILVER,
+    TMP,
+    connect,
+    load_schema,
+    qident,
+    raw_source,
+    sql_str,
+)
 
 
 def _hash_expr(columns: list[str], cast: bool) -> str:

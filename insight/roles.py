@@ -30,7 +30,6 @@ from functools import lru_cache
 
 from governance import tags as gtags
 from governance.views import load_roles, role_policy
-
 from insight import config
 from insight.governance import blocked_columns
 
@@ -137,7 +136,7 @@ ROW_KEYS = {
     "ptp_id", "score_id", "src_customer_ref", "transcript_id", "txn_id", "voice_sample_id", "golden_customer_id",
     "source_key", "steward_item_id", "bureau_request_id", "reversal_of_txn_id", "target_account_id", "assignment_id",
 }
-_ROW_KEY_RE = re.compile(r"^(record_id\w*|golden_\w*|steward_item\w*)$", re.I)
+_ROW_KEY_RE = re.compile(r"^(record_id\w*|golden_\w*|steward_item\w*)$", re.IGNORECASE)
 
 
 def is_row_key(column: str) -> bool:

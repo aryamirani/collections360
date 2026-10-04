@@ -21,8 +21,7 @@ from dataclasses import dataclass, field
 
 NUM_RE = re.compile(r"-?\d+(?:[.,]\d+)?")
 STOP = set(
-    "a an the of to in on at by for and or is are be was were it its this that with as from not no yes "
-    "any all can may must should will customer customers agent".split()
+    ["a", "an", "the", "of", "to", "in", "on", "at", "by", "for", "and", "or", "is", "are", "be", "was", "were", "it", "its", "this", "that", "with", "as", "from", "not", "no", "yes", "any", "all", "can", "may", "must", "should", "will", "customer", "customers", "agent"]
 )
 
 
@@ -168,9 +167,7 @@ def doc_ids(sources: list[str]) -> list[str]:
     out = []
     for s in sources:
         m = re.match(r"\s*([A-Za-z]+(?:[-_][A-Za-z0-9.]+)*)", s)
-        if s.lower().startswith("transcript"):
-            out.append(s.strip().lower())
-        elif s.lower().startswith("qa_checklist"):
+        if s.lower().startswith("transcript") or s.lower().startswith("qa_checklist"):
             out.append(s.strip().lower())
         elif m:
             out.append(m.group(1).upper())

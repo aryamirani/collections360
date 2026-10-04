@@ -97,7 +97,7 @@ def parse_time(q: str) -> TimeWindow | None:
 # Cues the rule parser cannot express: answer None rather than a misleading certified number.
 UNSUPPORTED = re.compile(r"\bpilot\b|certified|\bagents? (who|that|with)\b|do agents|higher|lower|highest|lowest|"
                          r"\bbest\b|\bworst\b|versus|\bvs\b|correlat|driver|why|trend|per week|weekly|daily|each day|"
-                         r"excluding|except|top \d+|\bwhich\b|\bq[1-4]\b|quarter|tenure|\bband\b", re.I)
+                         r"excluding|except|top \d+|\bwhich\b|\bq[1-4]\b|quarter|tenure|\bband\b", re.IGNORECASE)
 
 
 def parse_intent(question: str) -> Intent | None:
@@ -133,7 +133,7 @@ def parse_intent(question: str) -> Intent | None:
         t.column = TIME_COL[metric]
     if re.search(r"randomi[sz]ed", q) and metric in ("promise_kept_rate", "broken_promise_rate"):
         filters.append(Filter(column="c.assignment_method", op="=", value="random"))
-        cells = re.findall(r"champion|challenger_[ab]", q, re.I)
+        cells = re.findall(r"champion|challenger_[ab]", q, re.IGNORECASE)
         if cells:
             filters.append(Filter(column="c.test_cell", op="in",
                                   value=sorted({c if c == "champion" else "challenger_" + c[-1].upper() for c in cells})))

@@ -16,7 +16,7 @@ import pandas as pd
 import phonenumbers
 
 from identity.standardise import EMPLOYER_SUFFIXES, MACROS, STREET_STOPWORDS, _sql_list
-from ingest.common import DQ_DIR, REPO, bronze_source, sql_str
+from ingest.common import REPO, bronze_source, sql_str
 
 DETECTED_BY = "identity standardisation"
 PARTY = f"read_parquet({sql_str((REPO / 'data' / 'identity' / 'party_records.parquet').as_posix())})"

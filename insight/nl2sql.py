@@ -15,12 +15,11 @@ from dataclasses import dataclass, field
 
 from pydantic import BaseModel, Field
 
-from insight import config
+from insight import config, roles
 from insight.catalog import get_catalog, identity_tables, table_names
-from insight.metrics import SPECS, CompileError, compile_intent, metric_catalog_text
 from insight.formatting import COUNT_COL
+from insight.metrics import SPECS, CompileError, compile_intent, metric_catalog_text
 from insight.models import Filter, Intent, TimeWindow
-from insight import roles
 from insight.schema_context import full_schema_text
 from insight.validator import validate_sql
 
@@ -166,7 +165,7 @@ plan: metric_id=average_dpd, dimensions=['primary_product'], filters=[hardship_f
 # Added to the system prompt only for questions about assignment / agent / treatment effects (keeps the other
 # questions' cached prompts, and their latency, unchanged).
 EFFECT_QUESTION = re.compile(
-    r"\b(pilot|assign\w*|treatments?|certified|certification|agents? (who|with|that)|do agents)\b", re.I)
+    r"\b(pilot|assign\w*|treatments?|certified|certification|agents? (who|with|that)|do agents)\b", re.IGNORECASE)
 EFFECT_RULES = """## Assignment, agent and treatment effect questions
 The question compares outcomes by an assignment, an agent attribute, a treatment, a pilot or a strategy (e.g. "do agents
 certified for X achieve a higher Y"). Then:
@@ -337,7 +336,7 @@ def answer_sql(question: str, role: str = "analyst") -> SqlResult:
             if not rows and attempt == 0:  # one retry for an empty result: more only adds latency
                 feedback = ("the query returned 0 rows. Check filter values against the listed column values "
                             "(case, spelling), date ranges, and the channel/direction conventions.")
-                if re.search(r"charge_?off", plan.sql, re.I) and re.search(r"snapshot_date\s*=", plan.sql, re.I):
+                if re.search(r"charge_?off", plan.sql, re.IGNORECASE) and re.search(r"snapshot_date\s*=", plan.sql, re.IGNORECASE):
                     feedback += (" Closed and charged-off card/loan accounts keep an older snapshot_date than "
                                  + config.SNAPSHOT_ISO + ", so do not restrict charge-off questions to snapshot_date = "
                                  + config.SNAPSHOT_ISO + " (filter on chargeoff_flag / chargeoff_date instead).")

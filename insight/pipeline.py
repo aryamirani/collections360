@@ -26,7 +26,7 @@ CAVEAT_RULES = [
      "current_dpd (current_bucket_derived recomputes it)."),
     (re.compile(r"\bhardship_flag\b"), "hardship_flag is agent-coded and under-records true hardship (~60% recall); notes "
      "and transcripts show more."),
-    (re.compile(r"contact_history", re.I), "contact_history channel is unified as coalesce(channel_v2, channel) (upstream "
+    (re.compile(r"contact_history", re.IGNORECASE), "contact_history channel is unified as coalesce(channel_v2, channel) (upstream "
      "rename on 26-Sep-2026)."),
     (re.compile(r"\bdpd\b"), "dpd is missing for ~8% of account rows; those rows are excluded from DPD-based rates."),
 ]
@@ -45,7 +45,7 @@ def _describe(columns: list[str], rows: list[list]) -> str:
                                                       for r in rows if r[i] is not None)]
     key_idx = [i for i in range(len(columns)) if i not in num_idx] or [0]
     metric_i = next((i for i in num_idx if i not in key_idx and re.search(r"pct|rate|avg|cost|amount|share|per|cad|ratio",
-                                                                         columns[i], re.I)), None)
+                                                                         columns[i], re.IGNORECASE)), None)
     if metric_i is None:
         metric_i = next((i for i in num_idx if i not in key_idx), None)
     if metric_i is None:
@@ -55,7 +55,7 @@ def _describe(columns: list[str], rows: list[list]) -> str:
         return f"{len(rows)} rows."
     hi = max(vals, key=lambda r: r[metric_i])
     lo = min(vals, key=lambda r: r[metric_i])
-    k = lambda r: " / ".join(str(r[i]) for i in key_idx)  # noqa: E731
+    k = lambda r: " / ".join(str(r[i]) for i in key_idx)
     return (f"{len(rows)} groups. Highest {columns[metric_i]}: {k(hi)} ({hi[metric_i]}); lowest: {k(lo)} "
             f"({lo[metric_i]}).")
 
@@ -75,7 +75,6 @@ def _refusal_card(question: str, role: str, d, t0: float, access: R.Access | Non
 
 def _metric(question: str, role: str, card: AnswerCard) -> AnswerCard:
     from insight.nl2sql import answer_sql
-
     from insight.offline_intent import offline_answer_sql
 
     degraded = None
@@ -126,7 +125,7 @@ def _metric(question: str, role: str, card: AnswerCard) -> AnswerCard:
     return card
 
 
-_YESNO = re.compile(r"^\s*(in [^,]+,\s*)?(do|does|did|is|are|was|were|has|have|had|can|could|will|would)\b", re.I)
+_YESNO = re.compile(r"^\s*(in [^,]+,\s*)?(do|does|did|is|are|was|were|has|have|had|can|could|will|would)\b", re.IGNORECASE)
 
 
 def _verdict(question: str, csv_text: str) -> str | None:
@@ -178,7 +177,7 @@ def _protected_notes(card: AnswerCard, question: str) -> None:
     R.audit(acc, question, card.route, False, {"protected_columns": prot})
 
 
-_CUSTOMER_COUNT = re.compile(r"count\s*\(\s*distinct\s+[\w.\"]*(customer|subject_ref|golden|uuid)", re.I)
+_CUSTOMER_COUNT = re.compile(r"count\s*\(\s*distinct\s+[\w.\"]*(customer|subject_ref|golden|uuid)", re.IGNORECASE)
 
 
 def _sensitive_dimensions(card: AnswerCard) -> list[str]:

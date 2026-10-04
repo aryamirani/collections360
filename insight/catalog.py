@@ -101,7 +101,7 @@ IDENTITY_TABLES = ("identity_crosswalk", "account_crosswalk", "golden_summary", 
                    "steward_decisions")
 _IDENTITY_HIDE = re.compile(
     r"^(name|dob|phone|postal|email|street|address|employer)_[lr]$|(^|_)(name_raw|dob_raw|phone_raw|e164)($|_)|"
-    r"given_name|family_name|^evidence$|^llm_note$|^what_differs$|^note$|^reviewer$", re.I)
+    r"given_name|family_name|^evidence$|^llm_note$|^what_differs$|^note$|^reviewer$", re.IGNORECASE)
 
 
 def sql_str(s: str) -> str:

@@ -63,7 +63,7 @@ def render() -> str:
 
         g = duckdb.connect()
         counts = ", ".join(
-            f"`{p.stem}` {g.execute(f'SELECT count(*) FROM read_parquet(?)', [p.as_posix()]).fetchone()[0]:,}"
+            f"`{p.stem}` {g.execute('SELECT count(*) FROM read_parquet(?)', [p.as_posix()]).fetchone()[0]:,}"
             for p in gold_files
         )
         out.append(f"**Gold:** {counts} rows in `data/gold/`. Contract rules Q1-Q10 are listed with the register "

@@ -98,7 +98,7 @@ def render(f: CallFacts) -> str:
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
 _DOB = re.compile(r"\b((jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2},? (19|20)\d{2}|\d{1,2} (janv|févr|mars|"
                   r"avr|mai|juin|juil|août|sept|oct|nov|déc)[a-zé]*\.? (19|20)\d{2}|(19|20)\d{2}[-/]\d{1,2}[-/]\d{1,2}|"
-                  r"\d{1,2}[-/]\d{1,2}[-/](19|20)\d{2})\b", re.I)
+                  r"\d{1,2}[-/]\d{1,2}[-/](19|20)\d{2})\b", re.IGNORECASE)
 _PHONE = re.compile(r"(\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}")
 _SPEAK_WITH = re.compile(r"((?:speak|talk) (?:with|to)|parler (?:à|avec)|joindre) ([A-ZÀ-Ý][\w'’-]+(?: [A-ZÀ-Ý][\w'’-]+){0,2})")
 _THIS_IS = re.compile(r"((?:this is|it's|ici|c'est)) ([A-ZÀ-Ý][a-zà-ÿ]+)(?= (?:calling|with|from|de la|de))")
@@ -131,7 +131,7 @@ def _customer_names(crm_id: str | None) -> list[str]:
 
 
 # ---------------------------------------------------------------- rules extractor
-_R = lambda p: re.compile(p, re.I)  # noqa: E731
+_R = lambda p: re.compile(p, re.IGNORECASE)
 REASON_RULES = [
     ("disaster_evacuation", _R(r"evacuat|fire|flood|wildfire|house (burned|flooded)|leave our house|staying with family|"
                                 r"incendie|inond|évacu")),
@@ -270,13 +270,13 @@ def rules_extract(turns: list[dict], call_date: dt.date | None) -> CallFacts:
     if insolvency or cease:
         nxt = "stop_contact"
     elif complaint or re.search(r"transfer(ring)? you|before i transfer|transf[ée]r\w* .{0,20}superviseur|avant de vous "
-                                r"transférer", agent, re.I):
+                                r"transférer", agent, re.IGNORECASE):
         nxt = "escalate_supervisor"
     elif dispute:
         nxt = "dispute_investigation"
     elif hardship == "clear":
         nxt = "hardship_plan_review"
-    elif re.search(r"call you back|callback|rappeler", agent + " " + cust, re.I) and amt is None:
+    elif re.search(r"call you back|callback|rappeler", agent + " " + cust, re.IGNORECASE) and amt is None:
         nxt = "call_back"
     else:
         nxt = "send_payment_link"

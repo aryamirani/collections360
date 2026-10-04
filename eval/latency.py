@@ -23,8 +23,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault("INSIGHT_SOURCE", "raw")
 
-from eval.run_benchmark import read_questions  # noqa: E402
-from insight import answer, config  # noqa: E402
+from eval.run_benchmark import read_questions
+from insight import answer, config
 
 TARGET_P95_S = 8.0
 # One question per route, run first and reported as the cold start (catalog views, BM25 index, transcript index).
