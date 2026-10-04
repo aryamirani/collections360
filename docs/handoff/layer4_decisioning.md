@@ -1,6 +1,6 @@
 # Layer 4 handoff: decisioning (guardrail, hardship safeguard, models, NBA, plan, review, replay, backtest)
 
-Owner: Shardul. Part 1 was built with an AI assistant in Arya's session; part 2 with an AI assistant in Naman's
+Owner: Naman (originally Shardul, who left the team on 4 Oct). Part 1 was built with an AI assistant in Arya's session; part 2 with an AI assistant in Naman's
 session. Code: `decisioning/`, `models/`, `governance/policy_rules/`, `tests/test_decisioning*.py`,
 `tests/test_models.py`. Outputs (gitignored): `data/models/` (models, backtest and fairness JSON) and
 `data/decisions/` (nightly plan, decision log, kill-switch, learned-timing cache). Reports (committed):

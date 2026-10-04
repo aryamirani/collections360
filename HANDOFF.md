@@ -4,7 +4,9 @@ Living handoff doc for **Collections360** (team TooManyCooks, CIBC hackathon bui
 
 **Deadline: 4 Oct 2026, 9:00 PM IST. Commits after that are ignored.** The extra benchmark questions drop at 7:00 PM IST on 4 Oct.
 
-> **COMMIT OFTEN, UNDER YOUR OWN NAME.** Teamwork is 15% of the grade and is judged from the commit history. Right now all 58 commits are Arya's, so **Naman and Shardul need a steady, proportional stream of their own commits from now until 20:30**. One giant commit at the end looks bad. Rules in §2a.
+> **Team change (4 Oct):** Shardul Joshi has left the team. The team is now **Naman Aggarwal** and **Arya Mirani**; Layer 4 is owned by Naman. Older entries below that name Shardul are history.
+>
+> **COMMIT OFTEN, UNDER YOUR OWN NAME.** Teamwork is 15% of the grade and is judged from the commit history. Both members (Arya, Naman) keep a steady stream of small commits under their own accounts until 20:30. One giant commit at the end looks bad. Rules in §2a.
 
 ---
 
@@ -42,9 +44,9 @@ make api                 # FastAPI on :8000 (/docs)
 |---|---|---|
 | 1. Data Product Factory | Arya | **Done.** Bronze → silver (dbt) → gold C360, identity resolution + steward feedback, DQ report, drift monitor, data contract |
 | 2. Insight and NLP | Arya | **Done.** Dev 20/21 with the LLM (gpt-oss-120b on DeepInfra), 17/21 offline. p50 ~4.5 s / p95 ~10 s. Per-role rules. `submission/benchmark_answers.csv` covers all 35 questions |
-| Glue: governance, contract, API, app, CI | Arya | **Done.** Placeholders wired for Naman and Shardul |
+| Glue: governance, contract, API, app, CI | Arya | **Done.** Layer 3 and 4 placeholders now replaced by the real layers |
 | 3. Feature Store (structured + text features, one definition, parity test) | Naman (built in Arya's session) | **Done.** 107 features (6 safeguard-only), training set 367k cases, SQLite online store (96k open cases), parity 0 mismatches, rule-based text extraction. `make features` (~60 s). Notes: `docs/handoff/layer3_features.md` |
-| 4. Models and Decisioning (guardrail, hardship safeguard, model, NBA + explanations, human review, backtest) | Shardul / Naman | **Done.** Part 1: 24 contact + 7 hardship rules with citations, monotone safeguard. Part 2 (Naman): calibrated LightGBM P(cure 30d) + action-response model, SHAP reasons, nightly plan under capacity (`make nba`), team-lead/supervisor queues, replay (40/40), kill-switch, backtest + fairness (`docs/model_card.md`, `docs/backtest_report.md`, `docs/fairness_report.md`). Run `make train` after bootstrap (models aren't committed, ~40 s) |
+| 4. Models and Decisioning (guardrail, hardship safeguard, model, NBA + explanations, human review, backtest) | Naman | **Done.** Part 1: 24 contact + 7 hardship rules with citations, monotone safeguard. Part 2 (Naman): calibrated LightGBM P(cure 30d) + action-response model, SHAP reasons, nightly plan under capacity (`make nba`), team-lead/supervisor queues, replay (40/40), kill-switch, backtest + fairness (`docs/model_card.md`, `docs/backtest_report.md`, `docs/fairness_report.md`). Run `make train` after bootstrap (models aren't committed, ~40 s) |
 
 ## 2. Rules (non-negotiable)
 
@@ -71,7 +73,7 @@ make api                 # FastAPI on :8000 (/docs)
    ```
 4. **Commit only your own files:** `git add <your paths>`, never `git add -A`. Never commit `data/`, `maple_data/`, `.env`.
 5. **Message style:** plain, imperative, layer-prefixed, e.g. `Layer 3: point-in-time payment features` or `Layer 4: contact-hours guardrail rule + tests`. **No AI co-author or attribution lines** (AI use is disclosed once in the README).
-6. **Target:** by 20:30, each of Naman and Shardul should have a meaningful share of commits across the day (dozens of small commits, not a few big ones), all touching their own layer.
+6. **Target:** by 20:30, Naman should have a meaningful share of commits across the day (dozens of small commits, not a few big ones), all touching their own layer.
 
 ## 3. Environment and machine notes
 
@@ -111,7 +113,7 @@ Brief: `PLAN.md` §6 "Layer 3". Interface contract: `docs/handoff/glue.md` §5. 
 |---|---|---|
 | N1 | `features/feature_list.yaml`: every feature with `feature_name, entity, family, source: [table.column], decision_allowed: yes\|safeguard_only\|no, owner` | `make test-governance` passes (CI blocks protected/proxy sources; hardship-derived features must be `safeguard_only`) |
 | N2 | **Feature definitions in one place** (`features/definitions.py` or a Feast repo), used by both the offline and online paths. Families: delinquency & payments, promises, cash flow & bureau, contactability (PLAN §6 has the list) | One function/SQL per feature; no copy-paste between offline and online |
-| N3 | **Offline store:** point-in-time training set, one row per `(case_id, as_of_date)` from **history tables only** (`account_monthly_snapshot`, `contact_events`, `promises_to_pay`, `bureau_history`, `salary_credit_history`, `transactions`, `card_statements`, `loan_instalments`; silver/gold Parquet) → `data/features/offline/*.parquet` | No current-state case columns as features (leakage); label `cure_30d` included (agree on it with Shardul) |
+| N3 | **Offline store:** point-in-time training set, one row per `(case_id, as_of_date)` from **history tables only** (`account_monthly_snapshot`, `contact_events`, `promises_to_pay`, `bureau_history`, `salary_credit_history`, `transactions`, `card_statements`, `loan_instalments`; silver/gold Parquet) → `data/features/offline/*.parquet` | No current-state case columns as features (leakage); label `cure_30d` included (agreed with Layer 4) |
 | N4 | **Online store:** latest values per case → `data/features/online.sqlite`; `get_online_features(case_id) -> dict` | Returns in under 50 ms for a case id |
 | N5 | **Parity test** `tests/test_features_parity.py`: offline as-of today == online for a sample of cases | Test passes. This is the demo proof of "one definition" |
 | N6 | **Text features** → `data/features/text_insights.parquet` (`note_id/transcript_id, case_id, golden_customer_id, hardship_flag/prob, evidence_quote, stated_reason, ptp_amount, ptp_date, dispute, complaint, cease_request, sentiment, extractor_version, note_ts`) from `agent_notes` + `call_transcripts` | Evaluated on `labels/*_public_500.csv` (P/R reported). Reuse `insight/case_lookup.py` (its rules reproduce 400/500 transcript labels). Rules first: the LLM budget is tiny (§7) |
@@ -119,9 +121,9 @@ Brief: `PLAN.md` §6 "Layer 3". Interface contract: `docs/handoff/glue.md` §5. 
 | N8 | Tell Arya when `text_insights` exists; Arya joins it into gold hardship evidence (`dbt/models/gold/int_c360_activity.sql`) | Gold `hardship_source='llm_flag'/'text'` populated |
 | N9 | `docs/handoff/layer3_features.md` + update §1/§9 of this file; your lines in README "AI tools used" + "Who built what" | A teammate's AI can continue from your doc |
 
-**Suggested timing (4 Oct):** N1–N4 + training set to Shardul **by ~13:00**, N5–N6 by ~15:00, freeze at 17:00.
+**Suggested timing (4 Oct):** N1–N4 + training set to Layer 4 **by ~13:00**, N5–N6 by ~15:00, freeze at 17:00.
 
-## 6. Shardul: what's left (Layer 4, Models and Decisioning)
+## 6. Layer 4, Models and Decisioning (originally Shardul's; now Naman's): done
 
 **What the organisers require for Layer 4:** "A working model or agent for your use case. A plain-English explanation of each decision. A point where a human reviews or overrides." The rules also say: every decision shown to an agent has a plain-English reason; no protected attributes in decisions; flag financial hardship.
 
@@ -160,8 +162,8 @@ Brief: `PLAN.md` §6 "Layer 4". Interface contract: `docs/handoff/glue.md` §6. 
 
 | Time | Who | What |
 |---|---|---|
-| now–13:00 | Naman / Shardul | N1–N4 (features + training set) / S1–S2 (guardrail + safeguard) |
-| 13:00–17:00 | Naman / Shardul | N5–N6 (parity, text) / S3–S5 (model, `recommend()`, review flow); Arya integrates and tests |
+| now–13:00 | Naman | N1–N4 (features + training set) / S1–S2 (guardrail + safeguard) |
+| 13:00–17:00 | Naman | N5–N6 (parity, text) / S3–S5 (model, `recommend()`, review flow); Arya integrates and tests |
 | **17:00** | all | **Feature freeze.** Only fixes after this. `make test` green |
 | 17:00–19:00 | all | Record the demo video on real data (≤ 5 min, PLAN §8 script) and finish the deck (≤ 10 slides, PDF) |
 | 19:00–20:15 | Arya | Extra benchmark questions → run unchanged → commit CSV |
@@ -206,7 +208,7 @@ Brief: `PLAN.md` §6 "Layer 4". Interface contract: `docs/handoff/glue.md` §6. 
   - README now covers Layers 3 and 4 as built.
   - Pitch deck (10 slides; speaker notes hold the timed script) is in Arya's claude.ai account. Ask Arya to share it, or export it as a PDF for the submission.
   - Video plan: `docs/demo_script.md`.
-  - Left: record the video (a person), finalise README "AI tools" + "Who built what" (Shardul row), the 19:00 extra benchmark run, submit the form.
+  - Left: record the video (a person), finalise README "AI tools" + "Who built what", the 19:00 extra benchmark run, submit the form.
 - **4 Oct ~06:15.** Layer 4 part 2 is done (Naman's commits 03:57–04:36).
   - Local `make train` (~40 s) + `make nba` (~3 min) work; the demo card now shows model scores and reasons.
   - Data release `data-v1` is being republished: gold changed (text hardship + name casing), identity unchanged. **After it lands, run `make data-pull` to get the new gold** (the stamp check re-downloads only the changed groups).

@@ -1,7 +1,7 @@
 # Glue: governance, data contract, API, app, CI
 
 Owner: Arya (glue workstream). Last updated: 3 Oct 2026, evening IST.
-Read `HANDOFF.md` and `PLAN.md` first. This file is the contract between the glue code and the other layers. **§5 (Naman) and §6 (Shardul) are the interfaces to implement against.**
+Read `HANDOFF.md` and `PLAN.md` first. This file is the contract between the glue code and the other layers. **§5 (Layer 3) and §6 (Layer 4) are the interfaces the layers implement; both are built.**
 
 ## 1. Status
 
@@ -13,7 +13,7 @@ Read `HANDOFF.md` and `PLAN.md` first. This file is the contract between the glu
 | CI blocker tests | `tests/test_governance.py`, `test_governance_views.py`, `test_governance_contract.py` | done (49 pass, 2 skip until features/gold exist) |
 | Gold C360 data contract (deliverable S4) | `contracts/c360_customer.yaml`, `contracts/validate.py` | done; validator waits for `data/gold/c360_customer.parquet` |
 | Shared Pydantic interfaces | `api/schemas.py` | done |
-| FastAPI | `api/main.py` (+ `services.py`, `decision_log.py`, `nba_provider.py`) | done; `/nba` is a **placeholder for Shardul** |
+| FastAPI | `api/main.py` (+ `services.py`, `decision_log.py`, `nba_provider.py`) | done; `/nba` serves Layer 4 (`decisioning.nba.recommend`) |
 | Streamlit shell | `app/Home.py`, `app/pages/1..6_*.py`, `app/common.py`, `app/components.py` | done; NBA / plan / supervisor / fairness areas are placeholders |
 | Makefile | `Makefile` | done (`make help`) |
 | CI | `.github/workflows/ci.yml` | done: uv sync, ruff (advisory), governance blocker + API tests (blocking), all tests (advisory: `tests/test_insight_validator.py` needs `schema.json`, which CI does not have; it should skip without `maple_data/`, then make the step blocking) |
@@ -128,7 +128,7 @@ Rules (a violation fails CI; check locally with `make test-governance`):
 
 Derived sources such as `text_insights.*` or `gold.c360_customer.*` resolve through the contract or by name. Prefer real release columns in `source` so the check is meaningful. Entity key for customer features: `golden_customer_id` from `data/identity/identity_crosswalk.parquet` (`account_crosswalk.parquet` maps account_id → golden id).
 
-## 6. Interfaces for Shardul (Layer 4: decisioning)
+## 6. Interfaces for Layer 4 (decisioning)
 
 **Plug point:** create `decisioning/nba.py` with
 

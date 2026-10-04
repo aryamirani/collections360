@@ -1,5 +1,7 @@
 # Collections360: End-to-End Build Plan
 
+> **Team change (4 Oct):** Shardul Joshi left the team; Layer 4 is now owned by Naman. The plan below is kept as written.
+
 Sources:
 - `TooManyCooks_SystemDesign.pdf` (our Round 1 design)
 - `CIBC Hackathon Build Phase - Instructions.pdf` (organisers' rules and deliverables)
@@ -158,7 +160,7 @@ Write these from the **real** release README and data dictionary, not the PDF's 
 | 1. Data Product Factory | **Arya** | bronze/silver/gold, identity resolution, DQ report, data contract |
 | 2. Insight and NLP | **Arya** | scope guard, NL→SQL, RAG, answer card, `run_benchmark.py` |
 | 3. Feature Store | **Naman** | structured features, redaction + LLM text extraction (notes and transcripts), Feast, parity test |
-| 4. Models and Decisioning | **Shardul** | guardrail, hardship safeguard, models, optimiser, explanations, review flow, backtest |
+| 4. Models and Decisioning | **Naman** (originally Shardul) | guardrail, hardship safeguard, models, optimiser, explanations, review flow, backtest |
 | Glue: app shell, governance, CI, README, deck | **Arya** (whatever is left) | secure views, Streamlit shell, fairness, audit replay |
 
 Each person commits their own layer's work under their own GitHub account (teamwork is 15% of the grade).
@@ -271,7 +273,7 @@ Each person commits their own layer's work under their own GitHub account (teamw
    - Write ~30 of our own unseen questions in the brief's style (metrics, strategy comparisons, roll-rate drivers, policy look-ups, and refusals).
    - p95 latency target is ≤ 8 s.
 
-### Layer 4: Models and decisioning (Shardul). This is where we go deep.
+### Layer 4: Models and decisioning (Naman; originally Shardul). This is where we go deep.
 
 1. **Guardrail**
    - Deterministic, versioned YAML rules covering every rule in the design's table, with one unit test per rule.
@@ -322,7 +324,7 @@ Each person commits their own layer's work under their own GitHub account (teamw
 
 **Approach:** get one real customer working end to end through all four layers by **10 PM on 3 Oct**, then replace each stub with the real component. Long jobs (full Splink run, LLM batch, training) run **overnight** while people sleep in shifts.
 
-| When | Arya: L1 Data | Arya: L2 Insight + glue | Naman: L3 Features + text | Shardul: L4 Decisioning | Checkpoint |
+| When | Arya: L1 Data | Arya: L2 Insight + glue | Naman: L3 Features + text | L4 Decisioning (Shardul, later Naman) | Checkpoint |
 |---|---|---|---|---|---|
 | **Sat 12:00–13:30** | Download + unzip, read README, source-key map | GitHub repo, `uv` env, `column_tags.yaml`, stubs | Count notes/transcripts, read public labels | Read dictionary, define cure label on real columns | **13:30 interfaces frozen** |
 | 13:30–17:00 | Bronze + profiling + issue register | Benchmark files + format; `metrics.yaml`; FastAPI + Streamlit shell | Redaction; extraction prompt tuned on public labels | Guardrail rules + tests | |

@@ -1,6 +1,6 @@
 # Collections360
 
-**Team TooManyCooks** (Naman Aggarwal, Shardul Joshi, Arya Mirani) for the CIBC Hackathon build phase, on the Maple Bank synthetic dataset.
+**Team TooManyCooks** (Naman Aggarwal, Arya Mirani) for the CIBC Hackathon build phase, on the Maple Bank synthetic dataset.
 
 ## Pitch
 
@@ -155,8 +155,6 @@ Next Best Action: what to do, which channel, when, and why. Notes: `docs/handoff
 
 ## AI tools used
 
-> **TODO (team, before the 9 PM IST submission):** read this section and correct anything that is wrong. Naman and Shardul: add the tools you used and what you used them for.
-
 - **Claude Code (Anthropic)** was used as the coding assistant to plan and build Layers 1 and 2, the Layer 3 feature store, the Layer 4 guardrail and hardship safeguard, the governance, API and app glue, the data tooling and this documentation. It wrote and ran code, dbt models, tests and the diagram script under Arya's direction. Every change was reviewed by the team before commit, and each person committed their own work under their own GitHub account. Commits carry no AI attribution lines; the use is disclosed here instead.
 - **LLM at runtime (Layer 2):** `openai/gpt-oss-120b-Turbo` on DeepInfra (OpenAI-compatible API) for routing when the rules aren't confident, NL to SQL, document answers and call summaries. Responses are cached on disk and spend is capped (`LLM_BUDGET_USD`). The Anthropic API is supported as an alternative provider. Without any key the system falls back to rules and certified-metric templates (dev score 17/21 offline vs 20/21 with the LLM).
 - **No AI was used to hand-edit benchmark answers.** `submission/benchmark_answers.csv` is produced only by `eval/run_benchmark.py`.
@@ -167,12 +165,12 @@ Next Best Action: what to do, which channel, when, and why. Notes: `docs/handoff
   multi-agent code review to look for defects before the freeze. There is **no LLM on the decision path**: the
   models are LightGBM, the reasons are fixed templates over TreeSHAP values, and the guardrail and safeguard are
   rules. Layer 3 text extraction is rule-based, with no LLM at runtime.
-- **TODO (Shardul):** AI tools used for Layer 4 (models, optimiser, explanations) and for what.
 
 ## Who built what
 
 | Person | Built |
 |---|---|
 | **Arya Mirani** | Layer 1 (bronze, silver, identity resolution, gold, DQ report, drift monitor, data contract), Layer 2 (scope guard, NL to SQL, RAG, roles, benchmark runner), Layer 3 (feature store, text extraction), Layer 4 policy guardrail and hardship safeguard, governance, API, Streamlit shell, CI, data bundle, docs |
-| **Naman Aggarwal** | Layer 4 models and decisioning: cure and action-response models, scorer and SHAP reasons, nightly plan under capacity, team-lead and supervisor queues, replay, kill-switch, backtest, fairness report, app pages for them |
-| **Shardul Joshi** | TODO (team): fill in |
+| **Naman Aggarwal** | Layer 4 owner. Models and decisioning: cure and action-response models, value scorer and SHAP reasons, set-based context loader, nightly plan under capacity, team-lead and supervisor queues, replay, kill-switch, backtest, fairness report, the Team lead / Supervisor / Audit pages, code-review fixes, architecture diagram update. Rebuilt the whole pipeline from a fresh clone on a second machine (silver, features, gold, models) as a reproducibility check |
+
+The team started with three members. Shardul Joshi left on 4 Oct, and Layer 4 moved to Naman.
