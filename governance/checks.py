@@ -4,7 +4,7 @@
     violations = check_feature_list(load_feature_list("features/feature_list.yaml"))
     assert not violations, "\n".join(map(str, violations))
 
-feature_list.yaml format (owned by Layer 3, read here), PLAN.md §5:
+feature_list.yaml format (owned by Layer 3, read here):
 
     features:
       - feature_name: worst_dpd_trend_3m        # also accepted: name

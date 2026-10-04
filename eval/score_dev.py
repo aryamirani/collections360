@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from eval.scoring import score_one, score_table
 from insight import config
 
-# Held-out dev questions: not used as worked examples or for prompt tuning (see docs/handoff/layer2_insight.md).
+# Held-out dev questions: not used as worked examples or for prompt tuning.
 HELD_OUT = {"BQ-006", "BQ-010", "BQ-017", "BQ-019", "BQ-022", "BQ-028", "BQ-031", "BQ-035"}
 
 

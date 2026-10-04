@@ -1,6 +1,6 @@
 """THE feature registry: one definition per feature, used for both training (offline) and live scoring (online).
 
-Concepts mirror Feast (we do not run Feast itself, see docs/handoff/layer3_features.md "Design"):
+Concepts mirror Feast (we do not run Feast itself; see the README's design changes):
 * entity        -> `case_id` at a decision date `as_of_date` (customer-level history is reached through the case's
                    `golden_customer_id`)
 * feature view  -> `FeatureView`: one parameterised DuckDB SQL per family. It reads a spine table (`{spine}`:

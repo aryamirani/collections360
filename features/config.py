@@ -39,7 +39,7 @@ LABEL_HORIZON_DAYS = 30
 # snapshot day itself is partial), so a case opened on 2026-08-28 has its day-30 outcome on 2026-09-27.
 LABEL_CUTOFF = SNAPSHOT_DATE - timedelta(days=LABEL_HORIZON_DAYS + 1)
 
-# Time split on case_open_date (see docs/handoff/layer3_features.md, "Labels and splits").
+# Time split on case_open_date.
 # Before 2025 the history tables are thin (account snapshots start 2023-12, bureau history 2023-10, transactions and
 # card statements are mostly 2025+), so those cases are kept but marked pre_window.
 TRAIN_START = date(2025, 1, 1)

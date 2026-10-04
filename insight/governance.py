@@ -16,7 +16,7 @@ from pathlib import Path
 
 from insight import config
 
-# Proxies for protected grounds (organisers' list + POL-COLL-004 §4.6 + HANDOFF.md §2).
+# Proxies for protected grounds (organisers' list + POL-COLL-004 §4.6).
 PROXY_COLUMNS = {
     "age", "age_band", "salutation",
     "fsa", "fsa_income_index", "urban_rural", "postal_code", "postal_code_raw", "geo_lat", "geo_lon",

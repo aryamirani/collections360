@@ -283,7 +283,7 @@ def checks(con) -> list[dict]:
         "precision.",
         f"SELECT count(*) FROM {cu} WHERE declared_annual_income IS NOT NULL AND declared_annual_income % 1000 = 0",
         {"non_null_incomes": f"SELECT count(declared_annual_income) FROM {cu}"},
-        "Flagged as low precision. " + ("It is a Layer 3 feature source: see the caveat in docs/handoff/layer3_features.md."
+        "Flagged as low precision. " + ("It is a Layer 3 feature source, so the rounding is a known limit of that feature."
                                         if used else "It is not a decision feature (not in features/feature_list.yaml)."),
         "precision check", "declared_annual_income % 1000")
     # 12 payroll

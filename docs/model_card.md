@@ -190,7 +190,7 @@ On v2's mid-case valid rows (decision dates 2026-06-29..07-28, 64,989 rows, base
 
 ### Limits
 
-- Trained at case open and served mid-case (as of 2026-09-28): the definitions are identical, but in-case activity is 0 at open (docs/handoff/layer3_features.md, train / serve note).
+- Trained at case open and served mid-case (as of 2026-09-28): the definitions are identical, but in-case activity is 0 at open (the v2 model adds mid-case decision points for this reason).
 - Calibrated on May–Jun 2026; the cure rate keeps drifting, so recalibrate monthly.
 - Fairness is checked offline by model risk only (`make fairness`, `docs/fairness_report.md`).
 

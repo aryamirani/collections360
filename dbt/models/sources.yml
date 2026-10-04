@@ -37,7 +37,7 @@ sources:
   - name: geo_reference
   - name: code_lookups
 - name: identity
-  description: Identity resolution outputs (identity/, docs/handoff/layer1_identity.md).
+  description: Identity resolution outputs (identity/).
   meta:
     external_location: read_parquet('{{ var("identity_root") }}/{name}.parquet')
   tables:
@@ -48,7 +48,7 @@ sources:
   - name: relationships
   - name: party_records
 - name: features
-  description: Layer 3 outputs (docs/handoff/layer3_features.md). text_insights = one row per agent note or call transcript with the extracted hardship / cease / dispute / promise facts. Built by `uv run
+  description: Layer 3 outputs (features/). text_insights = one row per agent note or call transcript with the extracted hardship / cease / dispute / promise facts. Built by `uv run
     python -m features.build` AFTER Layer 1 silver and identity, so it must exist before the gold build.
   meta:
     external_location: read_parquet('{{ var("features_root", "data/features") }}/{name}.parquet')

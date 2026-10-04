@@ -4,7 +4,7 @@
     card = answer("What was the promise-kept rate for promises due in August 2026?", role="analyst")
     card.answer_text, card.sql, card.sources, card.refused
 
-See docs/handoff/layer2_insight.md.
+See the README, Layer 2.
 """
 
 from insight.models import AnswerCard, Intent

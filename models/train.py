@@ -215,7 +215,7 @@ def train(sample: int | None = None, make_current: bool = True, verbose: bool = 
         "test_raw": evaluate(yte, raw_te),
         "test": evaluate(yte, cal(raw_te)),
     }
-    # context for the base-rate shift (docs/handoff/layer3_features.md): test months hold many still-open cases
+    # context for the base-rate shift: test months hold many still-open cases
     pte = cal(raw_te)
     months = te["case_open_date"].astype(str).str[:7].to_numpy()
     metrics["test_by_open_month"] = [
@@ -396,7 +396,7 @@ def write_model_card(meta: dict, path: Path = MODEL_CARD, response_meta: dict | 
         lines.append(f"| `{r['feature']}` | {r['mean_abs_shap']:.4f} |")
     lines += ["", "## Limits", "",
               ("- Trained at case open and served mid-case (as of 2026-09-28): the definitions are identical, but "
-               "in-case activity is 0 at open (docs/handoff/layer3_features.md, train / serve note)."),
+               "in-case activity is 0 at open (the v2 model adds mid-case decision points for this reason)."),
               "- Calibrated on May–Jun 2026; the cure rate keeps drifting, so recalibrate monthly.",
               "- Fairness is checked offline by model risk only (`make fairness`, `docs/fairness_report.md`).", ""]
     if response_meta:

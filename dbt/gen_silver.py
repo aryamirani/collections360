@@ -375,14 +375,14 @@ def main() -> None:
     }]}
     sources["sources"].append({
         "name": "identity",
-        "description": "Identity resolution outputs (identity/, docs/handoff/layer1_identity.md).",
+        "description": "Identity resolution outputs (identity/).",
         "meta": {"external_location": "read_parquet('{{ var(\"identity_root\") }}/{name}.parquet')"},
         "tables": [{"name": t} for t in ("identity_crosswalk", "account_crosswalk", "golden_summary", "steward_queue",
                                           "relationships", "party_records")],
     })
     sources["sources"].append({
         "name": "features",
-        "description": "Layer 3 outputs (docs/handoff/layer3_features.md). text_insights = one row per agent note or call "
+        "description": "Layer 3 outputs (features/). text_insights = one row per agent note or call "
                        "transcript with the extracted hardship / cease / dispute / promise facts. Built by "
                        "`uv run python -m features.build` AFTER Layer 1 silver and identity, so it must exist before the "
                        "gold build.",

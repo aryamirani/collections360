@@ -6,7 +6,7 @@
 Reads the plan written by `make nba` (`decisioning.nightly`). If it has not been built, the team's open cases are
 decided on the fly with the same code (a few seconds for one team) so the page still works.
 
-Approval gate (organiser rule 2, PLAN §6 Layer 4 "human review"): automated messages (SMS, email, push, letter)
+Approval gate (organiser rule: a human can review anything that affects a customer): automated messages (SMS, email, push, letter)
 stay `pending_team_lead` until the team lead accepts the team's plan (`plan_id = PLAN-<team>-<yyyymmdd>`) in the
 decision log; a "send back" keeps them held. Items that need a supervisor stay `awaiting_supervisor` until a
 supervisor decision for that case exists. Calls are `ready_for_agent`: the agent accepts, changes or rejects each

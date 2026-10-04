@@ -1,5 +1,5 @@
 # Collections360 build and run targets. `make help` lists them.
-# Every target calls the owning layer's documented entry point (docs/handoff/<area>.md).
+# Every target calls the owning layer's entry point (see README).
 
 UV      ?= uv run
 QUESTIONS ?= maple_data/maple_collections_release/data/benchmark_questions.csv

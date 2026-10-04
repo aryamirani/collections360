@@ -23,7 +23,7 @@ CONTRACT = REPO / "contracts" / "c360_customer.yaml"
 FEATURE_LIST = REPO / "features" / "feature_list.yaml"
 GOLD_C360 = REPO / "data" / "gold" / "c360_customer.parquet"
 
-# The organisers' protected list (HANDOFF.md §2), each mapped to the dataset columns that carry it.
+# The organisers' protected list, each mapped to the dataset columns that carry it.
 ORGANISER_PROTECTED = {
     "gender": ["customers.gender_code"],
     "marital status": ["customers.marital_status"],
@@ -42,7 +42,7 @@ ORGANISER_PROTECTED = {
     "child benefit": ["deposit_accounts.ccb_deposit_flag"],
 }
 
-# Our proxies (design p.4 + HANDOFF.md §2): must be blocked from decisions.
+# Our proxies (design p.4): must be blocked from decisions.
 OUR_PROXIES = [
     "customers.age",
     "customers.age_band",

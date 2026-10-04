@@ -238,7 +238,7 @@ def _read_schema_extras(known: set[tuple[str, str]]) -> list[dict]:
 
 def build() -> dict:
     if not DICT_PATH.exists():
-        sys.exit(f"Data dictionary not found at {DICT_PATH}. Download the release first (see HANDOFF.md §3).")
+        sys.exit(f"Data dictionary not found at {DICT_PATH}. Download the release first (make data-raw).")
 
     records = _read_dictionary()
     known = {(r["table"], r["column"]) for r in records}

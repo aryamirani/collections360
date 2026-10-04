@@ -1,4 +1,4 @@
-"""Shared interfaces (PLAN.md §5): NBAResponse, DecisionLogEntry, C360View, steward decisions, AnswerCard.
+"""Shared interfaces: NBAResponse, DecisionLogEntry, C360View, steward decisions, AnswerCard.
 
 Layer 4 returns `NBAResponse` from `decisioning.nba.recommend()`; the API and app render it and log
 the human decision as a `DecisionLogEntry`. Layer 2's AnswerCard is re-exported lazily from `insight.models`.

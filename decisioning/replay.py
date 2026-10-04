@@ -98,7 +98,7 @@ def replay(entry: dict) -> dict:
 
 
 def replay_sample(case_ids: list[str]) -> dict:
-    """Audit check: recommend -> replay for each case; the share that matches (PLAN §9: 100%)."""
+    """Audit check: recommend -> replay for each case; the share that matches (target: 100%)."""
     from decisioning.nba import recommend
 
     res = [replay_nba(recommend(c).model_dump(mode="json")) for c in case_ids]

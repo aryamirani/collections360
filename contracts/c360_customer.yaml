@@ -35,7 +35,7 @@ applies_to_provinces: [ALL]
 changes_from_design:
   - "vulnerability_flag and vulnerability_review_date removed (design p.6 had them as Restricted safeguard
     fields). The organisers list vulnerability and accessibility as protected attributes, so they are not in
-    this product; the hardship safeguard uses financial-hardship signals only (PLAN.md §10)."
+    this product; the hardship safeguard uses financial-hardship signals only (organiser rule)."
   - "hardship_review_date replaces vulnerability_review_date as the review date carried with the hardship flag."
   - "postal_code stays for servicing and matching but is decision_allowed=no: it contains the FSA, a planted
     proxy for protected grounds. FSA, urban_rural, fsa_income_index and age are not in the product."
