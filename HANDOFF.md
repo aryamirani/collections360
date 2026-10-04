@@ -192,6 +192,12 @@ Brief: `PLAN.md` §6 "Layer 4". Interface contract: `docs/handoff/glue.md` §6. 
 
 ## 9. Log (newest first)
 
+- **4 Oct ~07:10.**
+  - Data release republished: gold changed, identity unchanged. Run `make data-pull` for the new gold.
+  - README now covers Layers 3 and 4 as built.
+  - Pitch deck (10 slides; speaker notes hold the timed script) is in Arya's claude.ai account. Ask Arya to share it, or export it as a PDF for the submission.
+  - Video plan: `docs/demo_script.md`.
+  - Left: record the video (a person), finalise README "AI tools" + "Who built what" (Shardul row), the 19:00 extra benchmark run, submit the form.
 - **4 Oct ~06:15.** Layer 4 part 2 is done (Naman's commits 03:57–04:36).
   - Local `make train` (~40 s) + `make nba` (~3 min) work; the demo card now shows model scores and reasons.
   - Data release `data-v1` is being republished: gold changed (text hardship + name casing), identity unchanged. **After it lands, run `make data-pull` to get the new gold** (the stamp check re-downloads only the changed groups).
