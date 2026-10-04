@@ -101,9 +101,10 @@ def checks(con) -> list[dict]:
     out: list[dict] = []
 
     def add(table, column, issue_type, description, rows_sql, extra, handling, detected_by, hint, total_sql=None):
-        out.append(dict(table=table, column=column, issue_type=issue_type, description=description, rows_sql=rows_sql,
-                        extra_sql=extra, handling=handling, detected_by=detected_by, total_sql=total_sql or
-                        f"SELECT count(*) FROM {s(table.split(' ')[0])}", source_hint=f"{SOURCE_PREFIX}; {hint}"))
+        out.append({"table": table, "column": column, "issue_type": issue_type, "description": description,
+                    "rows_sql": rows_sql, "extra_sql": extra, "handling": handling, "detected_by": detected_by,
+                    "total_sql": total_sql or f"SELECT count(*) FROM {s(table.split(' ')[0])}",
+                    "source_hint": f"{SOURCE_PREFIX}; {hint}"})
 
     ch = s("contact_history")
     ce = g("contact_events")
