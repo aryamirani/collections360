@@ -11,13 +11,14 @@ an offline training set and an online SQLite store both computed by the same fun
 
 | Output | What | Rows |
 |---|---|---:|
-| `data/features/offline/training_set.parquet` | one row per case at case open: keys, labels, metadata, split, 107 features (128 columns) | 367,229 |
+| `data/features/offline/training_set.parquet` | one row per case at case open: keys, labels, metadata, split, 111 features (4 Oct: + payroll_employer_match, pay_frequency_mismatch, ptp_on_contact_90d, refused_on_contact_365d) | 367,229 |
 | `data/features/online.sqlite` (table `online_features`, `meta`) | latest feature vector for every OPEN case at 2026-09-28 | 96,000 |
 | `data/features/offline/serving_snapshot.parquet` | the same online rows as Parquet (for batch scoring / audit) | 96,000 |
 | `data/features/text_insights.parquet` | one row per agent note / call transcript with extracted facts | 760,594 notes + 25,000 calls |
 | `data/features/text_eval.json` | text extractor P/R vs public labels, EN/FR, vs keyword baseline | |
 | `data/features/offline/feature_manifest.json` | versions, registry hash, as-of rule, splits, row counts, label rates, timings, feature list | |
-| `features/feature_list.yaml` (committed) | every feature with entity, family, source columns, decision_allowed, owner (generated from the registry) | 107 |
+| `data/features/payroll_employer_match.parquet` | payroll descriptor vs declared employer match flag per (golden id, descriptor) | 60,926 |
+| `features/feature_list.yaml` (committed) | every feature with entity, family, source columns, decision_allowed, owner, comparison_only (generated from the registry) | 111 |
 
 - **Full build: ~60 s** on the 8 GB Mac (text ~45 s, offline ~7 s, online ~8 s); DuckDB 2.5 GB / 3 threads.
 - **Tests:** `tests/test_features_registry.py` (7: governance, YAML in sync, point-in-time on synthetic data),
@@ -27,6 +28,15 @@ an offline training set and an online SQLite store both computed by the same fun
 - **Parity result:** 200 open cases x 107 features recomputed offline at as_of 2026-09-28 == online values (0 mismatches);
   100 training rows recomputed at their own as_of == stored training set (0 mismatches). Online lookup ~0.1 ms per case
   (target < 50 ms).
+
+## DQ fixes flowing into the features (4 Oct, afternoon)
+
+The feature store now reads the corrected values from one place each (registry 111 features; `features/feature_list.yaml` regenerated):
+- **Accent repair before text extraction** (`features/text_repair.py`, called from `features/text.py`): 4,636 agent notes had accented letters lost to U+FFFD ("parl\ufffd", "apr\ufffds"). Each U+FFFD takes the accented letter (é è ê à â ç ô î û ù ë ï) that makes the most frequent word in the clean notes (vocabulary of 1,988 words, built from the notes with no U+FFFD); a lone U+FFFD is "à"; no match falls back to "é". Result: 14,861 damaged words, 14,349 from the vocabulary, 511 standalone "à", **1 unresolved**. `text_insights.text_repaired` marks the 4,636 notes; the evidence quote of a repaired note is a substring of the repaired text. Clear-hardship notes went from 89,780 to 89,968; the public-label scores are unchanged (the evaluation applies the same repair). Tests: `tests/test_text_repair.py`.
+- **Corrected contact times and outcome codes** come from gold `contact_events` (the dbt model is the single definition; Layer 4's timing module reads the same columns): `call_rpc_rate_daytime_365d` / `_evening_365d` use `contact_hour_local_corrected` (customer's own zone; the raw hour column was already right, the raw local timestamp was not); every RPC rate leaves out LM-on-an-answered-call rows (`outcome_inconsistency = 'left_message_but_answered'`, ambiguous) from numerator and denominator. New outcome features on `outcome_code_corrected`: `ptp_on_contact_90d` (RPC-NP with a promise counts as PTP, PTP without one as RPC-NP) and `refused_on_contact_365d`.
+- **Payroll** (`features/payroll.py`, build step `payroll` -> `data/features/payroll_employer_match.parquet`; view `payroll_match`, family cashflow, decision_allowed yes): `payroll_employer_match` = the latest payroll credit's descriptor (before as_of, 120 days) matches the CRM employer_name (abbreviation-aware: each descriptor word abbreviates an employer word in order, else rapidfuzz token_set_ratio >= 85); `pay_frequency_mismatch` = the cadence of the credits (median gap) differs from the declared pay_frequency (biweekly and semi-monthly both "twice a month"; irregular or < 3 credits -> missing). Only the flag reaches the model: employer_name and raw_description are quasi-identifiers, listed as `comparison_only` in the feature list (governance/checks.py allows a decision_allowed=no quasi-identifier only there, never a protected attribute or proxy). Coverage: 46,840 training rows have a match value (99.998% match: descriptors agree with the declared employer once truncation is handled), 42,994 have a frequency value (0.66% mismatch). The declared employer / frequency are CRM values at the snapshot (no history in CRM).
+- **declared_annual_income** is not a feature (rounded to 1,000 in 41% of rows: DQ-098), so no `income_rounded_flag` is needed.
+- Parity re-run after the rebuild: see the status table above (online == offline, training rows reproduce).
 
 ## How to run
 

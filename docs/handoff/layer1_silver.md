@@ -83,6 +83,10 @@ Headline counts (raw rows):
 - REL-0926 channel → channel_v2: 19,463 rows with only `channel_v2`. Unified.
 - collections_cases `account_ids` not JSON: 18,314. Smaller ones: future dates, negative gaps, null-marker traps (`NA` outcome 228,124; `Na` first names 769), soft-deleted CRM rows 2,115, superseded docs/programs.
 
+### Cross-field, cross-source and text checks (4 Oct, `dq/extended_checks.py`)
+
+19 more register entries (DQ-083 to DQ-101), appended after the identity-standardisation entries so earlier ids do not move. Each names its method in `detected_by`: time-zone recomputation, cross-field rule, cross-source check, vocabulary repair, code-list check, pattern repair, spelling normalisation, schema drift check, precision check, profiling by source. `source_hint` starts with `dq/extended_checks.py`, which is how `uv run python -m dq.report --extended-only` finds and refreshes them (about 1 min). A full `python -m dq.report` rebuilds them too. Silver is not changed by any of them: the repairs live in gold (`docs/handoff/layer1_gold.md`, "DQ repairs in gold") and in Layer 3 (accent repair of agent notes: 4,636 notes, 14,861 damaged words, 14,349 from the vocabulary, 511 standalone 'à', 1 unresolved).
+
 ## Benchmark parity notes for Layer 2 (important)
 
 The organisers' dev gold answers were computed on **raw** rows with the source columns as they are. Silver changes three things:

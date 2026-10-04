@@ -87,7 +87,7 @@ Current distribution:
 - **Case:** open case CS-2026-629664 (early_stage). Open PTP $235 due 2026-10-14. No broken PTPs in 90 days. Last RPC 2026-09-27 13:26, last channel IVR.
 - **Bureau and hardship:** bureau score null (RS-3.0 pull on 2026-09-15). hardship_flag = true (source `model`). dq_status `pass`.
 
-## Contract rules Q1–Q10 (dbt tests in `dbt/models/gold/_gold.yml` and `dbt/tests/gold/`)
+## Contract rules Q1–Q12 (Q11 province ISO, Q12 email validity added 4 Oct; dbt tests in `dbt/models/gold/_gold.yml` and `dbt/tests/gold/`)
 
 | Rule | dbt test | Result |
 |---|---|---|
@@ -112,6 +112,23 @@ Current distribution:
 ## DQ register entries for identity standardisation (4 Oct)
 
 `dq/standardisation.py` adds 22 register entries (DQ-059 to DQ-080, `detected_by = "identity standardisation"`) for what `identity/standardise.py` already normalises: phone format variants and unparseable phones per source, masked card phones, postal code format variants per source, `Last, First` / surname-first name layouts per source, and all-caps CRM first names. Counts come from the raw bronze columns, cross-checked against `data/identity/party_records.parquet`. They are appended after the contract rules, so the earlier ids did not move. Refresh only these entries (about 20 s, keeps the dbt test results already in the register): `uv run python -m dq.report --standardisation-only`. A full `dq.report` rebuilds them too.
+
+## DQ repairs in gold (4 Oct, afternoon)
+
+Register entries DQ-083 to DQ-101 (`dq/extended_checks.py`, refresh with `uv run python -m dq.report --extended-only`, about 1 min). Expressions are dbt macros in `dbt/macros/dq_repairs.sql`; silver and the Layer 2 benchmark path are unchanged (benchmark output byte-identical).
+
+| issue (source rows) | gold handling | gold rows |
+|---|---|---|
+| legacy province codes in `customers.province_code` ('Ont.' 4,327, 'B.C.' 1,826, 'Alta.' 1,479, 'Quebec' 1,285, 'PQ' 1,171, 'Man.' 360, 'N.S.' 241 = 10,689) | `c360_customer.province_code` mapped to ISO (`province_iso`), dq_issues `province_legacy_code_mapped`, contract Q11 | 10,423 mapped, 0 outside ISO |
+| email upper case (9,593) / invalid, no '@' (4,732) | lower-cased; a valid email from another linked CRM record wins; else null + `email_invalid_flag` (dq_issues `email_invalid`, dq_status warn), contract Q12. The guardrail's `has_email` is false and GR-DATA-EMAIL-01 blocks the email channel | 4,554 flagged (3,247 of them had consent_email) |
+| city spelling variants (Montreal/Montréal, Quebec/Québec, St Johns/St. John's, Trois-Rivieres/Trois-Rivières: 41,729 rows) | new `city` column (Quasi-identifier, decision_allowed no) in its most frequent spelling per key; dq_issues `city_spelling_canonicalised` | 40,930 |
+| postal O/0 swaps in `postal_code_raw` (1,887) | `postal_repair` fallback; silver's clean `postal_code` already holds the repaired value for all 1,887 | 0 gain (already valid) |
+| `contact_ts_local` in America/Toronto instead of the customer's zone (19,885, + 13 on DST weekends) | `contact_events.contact_ts_local_corrected`, `contact_hour_local_corrected`, `tz_bug_flag` (19,898). `contact_hour_local` was already right | 19,898 |
+| outcome codes: RPC-NP with a promise (11,936, all with ptp_id) / PTP without a promise on an answered call (424) | `outcome_code_corrected` (PTP / RPC-NP), `outcome_inconsistent_flag`, `outcome_inconsistency` | 12,360 corrected |
+| LM on an answered call (27,138); RTP whose own note / transcript states hardship (1,411) | flag only (`left_message_but_answered`, `refused_but_text_states_hardship`) | 28,549 flagged |
+| charge-offs without `chargeoff_date` (cases 74, cards 29, loans 32) | `case_360.chargeoff_date`, `chargeoff_date_missing_flag`, `chargeoff_date_imputed` = first month-end with `write_off_flag` on the primary account when an earlier non-written-off month-end exists (every known date falls in that window), `chargeoff_date_imputed_lineage`. Older charge-offs stay null | 38 of 74 imputed |
+
+Counts-only entries (no gold change): card statement history `stmt_balance_m01..m12` empty in the April 2017 files (79 rows, features treat as missing); salutation case variants (128,680; proxy column, not in gold); `declared_annual_income` rounded to 1,000 (390,624 of 948,572; not a feature); payroll descriptor vs CRM employer (plain fuzzy 80.7% because descriptors are truncated/abbreviated; 3 true mismatches after the abbreviation rule); payroll frequency detected vs declared (31,556 of 293,344 differ); migration_2019 records (26.5% vs 20.3% with a format issue; name caps, 'Last, First' and legacy province about 2x).
 
 ## Gaps / next steps
 
