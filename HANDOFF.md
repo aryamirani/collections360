@@ -194,6 +194,21 @@ Brief: `PLAN.md` §6 "Layer 4". Interface contract: `docs/handoff/glue.md` §6. 
 
 ## 9. Log (newest first)
 
+- **4 Oct (Naman's session): team change and full verification.** Shardul has left the team, so the docs now show Naman and Arya, with Layer 4 owned by Naman (README AI tools and "Who built what" are complete). The whole pipeline was re-verified from a fresh clone on a second machine:
+  - **Tests:** `make test` 566 passed, 1 skipped. CI is green; it runs 375 tests without data, plus the governance and API blockers.
+  - **Contract:** `make contract-check` Q1-Q8 and Q10 pass, 0 rows (Q9 is a dbt test).
+  - **Layer 2 benchmark:** offline 17/21; the committed `submission/benchmark_answers.csv` scores 20/21 on dev and covers all 35 questions.
+  - **Nightly plan, all 96,000 rows:**
+    - every row has a plain-English explanation;
+    - hardship cases are at most pressure 1;
+    - no protected or proxy column appears;
+    - settlement, legal and final demand are never auto-picked;
+    - every SMS, email, push and letter is gated.
+  - **Live cards (300 cases):** all have model reasons; there are no placeholders, and hardship cases are always routed to a specialist.
+  - **App:** all 7 pages render with no exceptions for each allowed role (Streamlit AppTest).
+  - **Hardship approvals:** they follow each programme's approver level (POL-COLL-004 §4.2). Agent-level programmes are confirmed by a team lead and specialist-level ones by a supervisor; the README wording now matches.
+  - **Lint:** CI's advisory step reports 221 errors, all in Layer 1 and 2 files (`dq/`, `insight/`). The Layer 3 and 4 code is clean.
+  - **Still open:** the 19:00 extra benchmark run, the demo video, the deck PDF export and the form.
 - **4 Oct (Naman's session, after the part 2 commits).** A verified multi-agent code review of Layer 4 part 2 found 8 defects. All are fixed, with regression tests:
   - replay now honours its kill-switch mode;
   - a supervisor decision releases only its own plan item;
