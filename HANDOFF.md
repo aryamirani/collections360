@@ -105,7 +105,7 @@ make api                 # FastAPI on :8000 (/docs)
 
 **What the organisers require for Layer 3:** "Features from structured data and from text or voice. One definition used for both training and live scoring."
 
-Brief: `PLAN.md` §6 "Layer 3". Interface contract: `docs/handoff/glue.md` §5. Nothing in `features/` exists yet; everything below is yours.
+Brief: `PLAN.md` §6 "Layer 3". Interface contract: `docs/handoff/glue.md` §5. **Status: all of N1-N9 done** (see §1, §9 and `docs/handoff/layer3_features.md`); the table below is kept as the original brief.
 
 | # | Task | Done when |
 |---|---|---|
@@ -125,7 +125,7 @@ Brief: `PLAN.md` §6 "Layer 3". Interface contract: `docs/handoff/glue.md` §5. 
 
 **What the organisers require for Layer 4:** "A working model or agent for your use case. A plain-English explanation of each decision. A point where a human reviews or overrides." The rules also say: every decision shown to an agent has a plain-English reason; no protected attributes in decisions; flag financial hardship.
 
-Brief: `PLAN.md` §6 "Layer 4". Interface contract: `docs/handoff/glue.md` §6. The UI and API are already wired to placeholders; nothing in `decisioning/` or `models/` exists yet.
+Brief: `PLAN.md` §6 "Layer 4". Interface contract: `docs/handoff/glue.md` §6. **Status: all of S1-S7 done** (see §1, §9 and `docs/handoff/layer4_decisioning.md`); the table below is kept as the original brief.
 
 | # | Task | Done when |
 |---|---|---|
@@ -200,7 +200,7 @@ Brief: `PLAN.md` §6 "Layer 4". Interface contract: `docs/handoff/glue.md` §6. 
   - 7,248 `offer_hardship_plan` incumbents now map;
   - capacity-deferred items are never released;
   - fallback rows carry the new action's cost.
-  The plan, backtest and fairness reports were regenerated (incumbent breaks a rule on 70.0% of today's book; off-policy +$10.40 net per contact). `make test`: 560 passed with all data. New targets: `make backtest`, `make fairness`, `make decisions` (train + nba + backtest + fairness). `/health` reports the kill-switch.
+  The plan, backtest and fairness reports were regenerated (incumbent breaks a rule on 70.0% of today's book; off-policy +$10.40 net per contact). `make test`: 566 passed with all data; CI green. New targets: `make backtest`, `make fairness`, `make decisions` (train + nba + backtest + fairness). `/health` reports the kill-switch.
 - **4 Oct ~07:10.**
   - Data release republished: gold changed, identity unchanged. Run `make data-pull` for the new gold.
   - README now covers Layers 3 and 4 as built.

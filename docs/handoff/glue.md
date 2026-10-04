@@ -176,13 +176,13 @@ def recommend(case_id: str, as_of: datetime.date = AS_OF_DATE) -> api.schemas.NB
 - `DecisionLogEntry` fields: `decision_id`, `logged_at_utc`, `as_of_date`, `stage` (agent / team_lead / supervisor), `role`, `user_id`, `subject_type` (nba / nightly_plan / hardship_plan / settlement / legal_referral / stop_contact), `case_id`, `golden_customer_id`, `recommendation_id`, `plan_id`, `decision` (accept / modify / reject), `reason_code` (`REASON_CODES`), `reason`, `recommended_action`, `recommended_channel`, `final_action`, `final_channel`, `final_timing`, `model_version`, `rule_version`, `feature_snapshot_id`, `nba_snapshot` (full NBAResponse JSON), `is_placeholder_recommendation`, `is_override`, `source`.
 - Validation: modify and reject need a reason, and modify needs `final_action`.
 
-**Pages that are Shardul's to fill:**
-- the NBA card area of `app/pages/1_Agent_desktop.py`, rendered by `app/components.render_nba`. No change is needed if `recommend()` returns a full NBAResponse.
-- `app/pages/2_Team_lead.py`: the nightly plan. It currently shows the incumbent schedule as a placeholder.
-- `app/pages/3_Supervisor.py`: the approval queue. It currently shows hardship cases as a placeholder.
-- the Fairness and monitoring tab in `app/pages/6_Audit.py`: Fairlearn, kill-switch, calibration.
+**Layer 4 pages (filled; see `docs/handoff/layer4_decisioning.md` §10):**
+- the NBA card area of `app/pages/1_Agent_desktop.py` (`app/components.render_nba`): real recommendations with model reasons.
+- `app/pages/2_Team_lead.py`: the real nightly plan, with the hold on automated messages until the team lead approves.
+- `app/pages/3_Supervisor.py`: the real supervisor queue.
+- the Fairness and monitoring tab of `app/pages/6_Audit.py`: kill-switch, model metrics and calibration, fairness (model risk only), backtest, replay check.
 
-Makefile targets `features`, `train` and `nba` call `features/build.py`, `models/train.py` and `decisioning/nightly.py` once they exist.
+The placeholders below still exist as fallbacks when Layer 4 is not installed. Makefile targets: `features`, `train`, `nba`, `backtest`, `fairness`, `decisions`.
 
 ## 7. API (`make api`, docs at `/docs`)
 
@@ -195,8 +195,8 @@ Role and identity are passed as query parameters for the demo (`role`, `agent_id
 | `GET /cases/{case_id}/c360` | C360 of the case's customer |
 | `GET /worklist` | open cases through the role's view |
 | `POST /ask` | `{question, role, use_llm}` → Layer 2 AnswerCard dict; 503 if `insight` is missing |
-| `GET /nba/{case_id}` | NBAResponse (placeholder until `decisioning.nba`) |
-| `GET /plan/nightly`, `GET /approvals/supervisor` | Layer 4 placeholders |
+| `GET /nba/{case_id}` | NBAResponse from `decisioning.nba.recommend` (placeholder only if Layer 4 is missing) |
+| `GET /plan/nightly`, `GET /approvals/supervisor` | Layer 4 nightly plan for a team, supervisor queue |
 | `POST /decisions`, `GET /decisions`, `GET /replay/{decision_id}` | decision log and replay |
 | `GET /steward/queue`, `POST /steward/decisions` | identity steward queue; labels go to `data/identity/steward_decisions.parquet` (`steward_item_id`, `decision` same_person / different_people / unsure, `reviewer`, `note`, pair ids, probability, reason, `decided_at_utc`) |
 | `GET /governance/roles`, `/governance/tags/summary`, `/contract` | governance metadata |
