@@ -1,9 +1,9 @@
-# Layer 4 handoff: decisioning (guardrail, hardship safeguard, rule-only NBA)
+# Layer 4 handoff: decisioning (guardrail, hardship safeguard, NBA)
 
 Owner: Shardul (part 1 built with an AI assistant). Code: `decisioning/`, `governance/policy_rules/`,
 `tests/test_decisioning*.py`. Outputs: no tables yet (the learned-timing cache lives in `data/decisions/`).
 
-## Status (4 Oct): part 1 done, part 2 to do
+## Status (4 Oct): part 1 and part 2 done
 
 | Part | What | Status |
 |---|---|---|
@@ -13,7 +13,7 @@ Owner: Shardul (part 1 built with an AI assistant). Code: `decisioning/`, `gover
 | 1 | Action space + channel costs (`actions.py`) | **done** |
 | 1 | Rule-only baseline `recommend()` with explanation, rule trace, why-not, hardship card | **done**, live in `/nba/{case_id}` and the agent desktop |
 | 1 | Learned call timing (RPC rate by true local hour) | **done** |
-| 2 | Model-based value scoring via `register_scorer`, SHAP reasons, nightly plan, review queues, replay, backtest | **to do** (see §9) |
+| 2 | Model-based value scoring, SHAP reasons, nightly plan, review queues, replay, kill-switch, backtest, fairness | **done** (commits c997ba5..ad28919): see `docs/model_card.md`, `docs/backtest_report.md`, `docs/fairness_report.md`; code in `models/` and `decisioning/{scorer,explain,plan,nightly,review,replay,killswitch}.py` |
 
 ## 1. How to run
 
@@ -216,7 +216,7 @@ from decisioning.timing import rpc_by_hour, best_slot
   - "broken plan in 90 days" = a plan on the primary account ended in the last 90 days while it is still delinquent.
   - Months on book: card `months_on_book`, loan `origination_date`, overdraft `open_date`.
 
-## 9. What part 2 must add
+## 9. Part 2 plan (as written before part 2; now built, see the status table and the three reports)
 
 1. **Model scorer** via `register_scorer(fn)`:
    - Calibrated LightGBM P(cure 30d) (and P(PTP kept), P(contact)) on Layer 3's training set (`data/features/offline/`; see `docs/handoff/layer3_features.md`).
