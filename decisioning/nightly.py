@@ -82,7 +82,7 @@ def _features(case_ids: list[str], as_of: date) -> dict[str, dict]:
 
 def _row(d, model_version: str | None) -> dict:
     from decisioning.actions import action_cost
-    from decisioning.nba import INCUMBENT_ACTION, _snapshot_id, explain
+    from decisioning.nba import _snapshot_id, explain, incumbent_action_key
 
     c, ctx = d.chosen, d.ctx
     alts = [{"action": s.action, "channel": s.channel, "day": str(s.window.day) if s.window.day else None,
@@ -90,7 +90,7 @@ def _row(d, model_version: str | None) -> dict:
              "pressure": s.pressure}
             for s in d.scored if s.action != c.action and s.pressure <= c.pressure][:4]
     allowed_w = d.guardrail.get(c.action).window if d.guardrail.get(c.action) else None
-    inc = INCUMBENT_ACTION.get(str(ctx.get("incumbent_action") or ""))
+    inc = incumbent_action_key(ctx.get("incumbent_action"))
     inc_block = next((b for b in d.guardrail.blocked + d.safeguard.blocked if b.action == inc), None) if inc else None
     allowed_now = {a.action for a in d.safeguard.allowed}
     inc_scored = next((s for s in d.scored if s.action == inc), None)
@@ -300,21 +300,35 @@ def allocate(plan: pd.DataFrame, cap: dict) -> pd.DataFrame:
     plan["planned_action"] = plan["action"]
     plan["planned_channel"] = plan["channel"]
     plan["capacity_note"] = None
-    for i, alt in final.items():
-        plan.at[i, "planned_action"] = alt["action"]
+    from decisioning.actions import action_cost, max_approval
+
+    for i, alt in final.items():  # the fallback action's own label, cost, value and approval
+        a = alt["action"]
+        plan.at[i, "planned_action"] = a
         plan.at[i, "planned_channel"] = alt["channel"]
         plan.at[i, "start_local"], plan.at[i, "end_local"] = alt["start"], alt["end"]
-        plan.at[i, "capacity_note"] = f"{fell_back[i].replace('_', ' ')} was over capacity; next allowed action used"
+        if "action_label" in plan:
+            plan.at[i, "action_label"] = ACTIONS[a].label if a in ACTIONS else a
+        if "cost_cad" in plan:
+            plan.at[i, "cost_cad"] = action_cost(a) if a in ACTIONS else None
+        if "p_response" in plan:
+            plan.at[i, "p_response"] = alt.get("p")
+        plan.at[i, "expected_value_cad"] = alt.get("ev")
+        plan.at[i, "requires_approval"] = max_approval(plan.at[i, "requires_approval"],
+                                                       ACTIONS[a].approval if a in ACTIONS else "none")
+        plan.at[i, "capacity_note"] = (f"{fell_back[i].replace('_', ' ')} was over capacity; next allowed action "
+                                       "used (the explanation describes the original pick)")
     for i, (s, e) in reslot.items():
         plan.at[i, "capacity_note"] = (f"best slot {plan.at[i, 'start_local']}-{plan.at[i, 'end_local']} full; "
-                                       f"moved to {s}-{e}")
+                                       f"moved to {s}-{e} (value estimated at the best slot)")
         plan.at[i, "start_local"], plan.at[i, "end_local"] = s, e
     plan.loc[plan["allocation"] == "deferred_capacity", "capacity_note"] = "over capacity today: deferred to tomorrow"
     plan["review_status"] = [
-        "awaiting_supervisor" if a == "supervisor"
+        "deferred" if al == "deferred_capacity"
+        else "awaiting_supervisor" if a == "supervisor"
         else "pending_team_lead" if ch in MESSAGE_CHANNELS or a == "team_lead"
         else "ready_for_agent" if ch == "call" else "no_review"
-        for a, ch in zip(plan["requires_approval"], plan["planned_channel"], strict=True)]
+        for a, ch, al in zip(plan["requires_approval"], plan["planned_channel"], plan["allocation"], strict=True)]
     return plan
 
 

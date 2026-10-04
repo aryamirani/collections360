@@ -43,7 +43,8 @@ else:
         common.empty_state("No plan data", str(e))
 
 if real and len(plan):
-    held = plan["approval_status"].eq("held_until_team_lead")
+    held = plan["approval_status"].eq("held_until_team_lead") & plan["planned_channel"].isin(
+        ["sms", "email", "push", "letter"])
     c = st.columns(5)
     c[0].metric("Cases", f"{len(plan):,}")
     c[1].metric("Calls", int(plan["planned_channel"].eq("call").sum()), help="agents act on each call on the NBA card")

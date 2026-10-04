@@ -102,6 +102,8 @@ def team_plan(team_id: str, as_of: date = AS_OF_DATE) -> pd.DataFrame:
     sup = _supervisor_decided(set(df["case_id"]))
 
     def status(r) -> str:
+        if r["review_status"] == "deferred":
+            return "deferred"  # over capacity today: nothing to release
         if r["review_status"] == "awaiting_supervisor":
             from decisioning.review import approval_type
 
@@ -136,7 +138,8 @@ def summary(team_id: str, as_of: date = AS_OF_DATE) -> dict:
         "plan_id": plan_id(team_id, as_of), "items": len(df), "approval": approval_state(team_id, as_of),
         "by_channel": df["planned_channel"].value_counts().to_dict(),
         "by_status": df["approval_status"].value_counts().to_dict(),
-        "messages_held": int((df["approval_status"] == "held_until_team_lead").sum()),
+        "messages_held": int(((df["approval_status"] == "held_until_team_lead")
+                              & df["planned_channel"].isin(MESSAGE_CHANNELS)).sum()),
         "calls": int((df["planned_channel"] == "call").sum()),
         "expected_value_cad": round(float(df["expected_value_cad"].fillna(0).clip(lower=0).sum()), 2),
         "cost_cad": round(float(df["cost_cad"].fillna(0).sum()), 2),
