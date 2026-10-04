@@ -108,7 +108,7 @@ fairness: ## Layer 4: offline fairness check (model risk view, aggregates only) 
 decisions: train nba backtest fairness ## Layer 4 end to end (after `make features`): models, plan, backtest, fairness
 
 # ---------------------------------------------------------------- Layer 2 (Arya)
-benchmark: ## Answer every benchmark question -> submission/benchmark_answers.csv
+benchmark: ## Answer every benchmark question -> submission/benchmark_answers.csv (QUESTIONS="a.csv b.csv" for several)
 	$(UV) python eval/run_benchmark.py --questions $(QUESTIONS) --out $(ANSWERS)
 
 score-dev: ## Score the answers against the dev gold answers

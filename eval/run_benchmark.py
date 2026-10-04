@@ -29,13 +29,23 @@ if "--source" in sys.argv:
     os.environ["INSIGHT_SOURCE"] = sys.argv[sys.argv.index("--source") + 1]
 os.environ.setdefault("INSIGHT_SOURCE", "raw")
 
-from insight import config  # noqa: E402
-from insight.pipeline import answer  # noqa: E402
+from insight import config
+from insight.pipeline import answer
 
 
-def read_questions(path: str, split: str | None = None, ids: list[str] | None = None) -> list[dict]:
-    with open(path, newline="", encoding="utf-8") as f:
-        rows = list(csv.DictReader(f))
+def read_questions(paths: str | list[str], split: str | None = None, ids: list[str] | None = None) -> list[dict]:
+    """Read one or more question files (e.g. the released set plus the extra questions), keeping the first row per
+    question_id so a file that repeats released questions doesn't duplicate them. A file may name its text column
+    `question_text` or `question`."""
+    rows, seen = [], set()
+    for path in [paths] if isinstance(paths, str) else paths:
+        with open(path, newline="", encoding="utf-8-sig") as f:
+            for r in csv.DictReader(f):
+                r = {k.strip(): (v or "").strip() for k, v in r.items() if k}
+                r.setdefault("question_text", r.get("question", ""))
+                if r.get("question_id") and r["question_id"] not in seen and r["question_text"]:
+                    seen.add(r["question_id"])
+                    rows.append(r)
     if split:
         rows = [r for r in rows if r.get("split") == split]
     if ids:
@@ -73,7 +83,8 @@ def write_outputs(results, out: str) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--questions", default=str(config.RAW_DATA / "benchmark_questions.csv"))
+    ap.add_argument("--questions", nargs="+", default=[str(config.RAW_DATA / "benchmark_questions.csv")],
+                    help="one or more question CSVs (released + extra); duplicates by question_id are dropped")
     ap.add_argument("--out", default="submission/benchmark_answers.csv")
     ap.add_argument("--split", choices=["dev", "test"], help="only this split")
     ap.add_argument("--ids", nargs="*", help="only these question ids")
