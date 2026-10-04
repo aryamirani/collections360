@@ -146,7 +146,15 @@ Brief: `PLAN.md` §6 "Layer 4". Interface contract: `docs/handoff/glue.md` §6. 
 **Done:** Layer 1 (bronze → silver → identity + steward feedback → gold, DQ report, drift monitor, data contract), Layer 2 (dev 20/21, refusals, per-role rules, benchmark CSV for all 35 questions), glue (governance, API, app, CI), data handover, README + architecture diagram.
 
 **Left for Arya:**
-- [ ] **19:00**: extra benchmark questions → `make benchmark QUESTIONS=<new file>` → check → commit **before 20:30**
+- [ ] **19:00**: extra benchmark questions. The submission needs ALL questions (35 released + extras) in one CSV:
+  ```bash
+  make benchmark QUESTIONS="maple_data/maple_collections_release/data/benchmark_questions.csv <path/to/extra_questions.csv>"
+  make score-dev                                   # dev must still be 20/21
+  git add submission/benchmark_answers.csv && git commit -m "Benchmark answers incl. extra questions" && git pull --rebase && git push
+  ```
+  - The runner merges the files, drops repeated `question_id`s, and accepts a `question_text` or `question` column.
+  - The LLM key is in Arya's `.env`; spend is capped and cached (about $0.35 used so far).
+  - Check the new rows: no `ERROR`, and refusals only for protected grounds, bulk PII or out-of-scope questions. Commit **before 20:30**.
 - [ ] Join Naman's `text_insights` into gold when it lands (N8), then `make data-push`
 - [ ] Final README pass ("AI tools used", "Who built what"); submit the form by 20:45
 
